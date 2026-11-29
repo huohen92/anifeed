@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="../webui/assets/logo.webp" alt="AniFeed" width="88">
+</p>
+
 # AniFeed 架构文档
 
 ## 1. 项目定位

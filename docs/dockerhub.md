@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="../webui/assets/logo.webp" alt="AniFeed" width="88">
+</p>
+
 # AniFeed
 
 自托管动漫 RSS → 115 网盘离线 Web UI。

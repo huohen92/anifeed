@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="../webui/assets/logo.webp" alt="AniFeed" width="88">
+</p>
+
 # Web UI 使用文档
 
 AniFeed 的 Web UI 与 CLI 共用同一套配置和数据库。启动：

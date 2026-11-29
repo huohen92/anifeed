@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="webui/assets/logo.webp" alt="AniFeed" width="120">
+</p>
+
 # AniFeed
 
 [![CI](https://github.com/huohen92/anifeed/actions/workflows/ci.yml/badge.svg)](https://github.com/huohen92/anifeed/actions/workflows/ci.yml)

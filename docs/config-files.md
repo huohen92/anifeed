@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="../webui/assets/logo.webp" alt="AniFeed" width="88">
+</p>
+
 # 配置文件说明
 
 AniFeed 支持统一的 TOML 配置文件和传统的 JSON 配置文件。新用户推荐使用 `config.toml` 统一配置，现有用户可以继续使用原有配置文件，无需修改。
