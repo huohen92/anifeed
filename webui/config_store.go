@@ -103,20 +103,32 @@ type EditableAuto struct {
 }
 
 // EditableNotify holds webhook notification settings.
+type EditableTriggerWebhook struct {
+	Enabled        bool     `json:"enabled"`
+	URL            string   `json:"url"`
+	Method         string   `json:"method"`
+	Headers        string   `json:"headers"`
+	ContentType    string   `json:"content_type"`
+	Body           string   `json:"body"`
+	Events         []string `json:"events"`
+	TimeoutSeconds int      `json:"timeout_seconds"`
+}
+
 type EditableNotify struct {
-	Type                   string   `json:"type"`
-	Webhook                string   `json:"webhook"`
-	Content                []string `json:"content"`
-	Events                 []string `json:"events"`
-	OnSuccess              bool     `json:"on_success"`
-	OnError                bool     `json:"on_error"`
-	IdleEnabled            bool     `json:"idle_enabled"`
-	IdleDays               int      `json:"idle_days"`
-	Template               string   `json:"template"`
-	DownloadTimeoutMinutes int      `json:"download_timeout_minutes"`
-	SkipNoChange           bool     `json:"skip_no_change"`
-	HourlyEnabled          bool     `json:"hourly_enabled"`
-	HourlyHours            []int    `json:"hourly_hours"`
+	Type                   string                 `json:"type"`
+	Webhook                string                 `json:"webhook"`
+	Content                []string               `json:"content"`
+	Events                 []string               `json:"events"`
+	OnSuccess              bool                   `json:"on_success"`
+	OnError                bool                   `json:"on_error"`
+	IdleEnabled            bool                   `json:"idle_enabled"`
+	IdleDays               int                    `json:"idle_days"`
+	Template               string                 `json:"template"`
+	DownloadTimeoutMinutes int                    `json:"download_timeout_minutes"`
+	SkipNoChange           bool                   `json:"skip_no_change"`
+	HourlyEnabled          bool                   `json:"hourly_enabled"`
+	HourlyHours            []int                  `json:"hourly_hours"`
+	Trigger                EditableTriggerWebhook `json:"trigger"`
 }
 
 // EditableLab holds experimental settings.
@@ -368,6 +380,11 @@ func (s *Server) loadEditable() (*ConfigResponse, error) {
 			SkipNoChange:           cfg.Notify.SkipNoChange,
 			HourlyEnabled:          cfg.Notify.HourlyEnabled,
 			HourlyHours:            append([]int(nil), cfg.Notify.HourlyHours...),
+			Trigger: EditableTriggerWebhook{
+				Enabled: cfg.Notify.Trigger.Enabled, URL: cfg.Notify.Trigger.URL, Method: cfg.Notify.Trigger.Method,
+				Headers: cfg.Notify.Trigger.Headers, ContentType: cfg.Notify.Trigger.ContentType, Body: cfg.Notify.Trigger.Body,
+				Events: append([]string(nil), cfg.Notify.Trigger.Events...), TimeoutSeconds: cfg.Notify.Trigger.TimeoutSeconds,
+			},
 		},
 		Lab: EditableLab{
 			MultiSubgroup:        cfg.Lab.MultiSubgroup,
@@ -660,6 +677,23 @@ func buildTOMLConfig(ec *EditableConfig, configPath string) (*config.TOMLConfig,
 	if len(ec.Notify.Events) == 0 {
 		return nil, "", fmt.Errorf("请至少选择一个推送事件")
 	}
+	if ec.Notify.Trigger.Enabled {
+		triggerURL, err := url.Parse(strings.TrimSpace(ec.Notify.Trigger.URL))
+		if err != nil || triggerURL.Host == "" || (triggerURL.Scheme != "http" && triggerURL.Scheme != "https") {
+			return nil, "", fmt.Errorf("触发 Webhook 地址无效")
+		}
+		switch strings.ToUpper(strings.TrimSpace(ec.Notify.Trigger.Method)) {
+		case "", "POST", "GET", "PUT", "PATCH":
+		default:
+			return nil, "", fmt.Errorf("触发 Webhook 方法不支持: %s", ec.Notify.Trigger.Method)
+		}
+		if ec.Notify.Trigger.TimeoutSeconds < 1 || ec.Notify.Trigger.TimeoutSeconds > 120 {
+			return nil, "", fmt.Errorf("触发 Webhook 超时必须在 1-120 秒之间")
+		}
+		if len(ec.Notify.Trigger.Events) == 0 {
+			return nil, "", fmt.Errorf("请至少选择一个触发 Webhook 事件")
+		}
+	}
 	if ec.Notify.IdleEnabled && (ec.Notify.IdleDays < 1 || ec.Notify.IdleDays > 3650) {
 		return nil, "", fmt.Errorf("摸鱼提醒天数必须在 1-3650 之间")
 	}
@@ -860,6 +894,11 @@ func buildTOMLConfig(ec *EditableConfig, configPath string) (*config.TOMLConfig,
 			SkipNoChange:           ec.Notify.SkipNoChange,
 			HourlyEnabled:          ec.Notify.HourlyEnabled,
 			HourlyHours:            append([]int(nil), ec.Notify.HourlyHours...),
+			Trigger: config.TOMLTriggerWebhookConfig{
+				Enabled: ec.Notify.Trigger.Enabled, URL: strings.TrimSpace(ec.Notify.Trigger.URL), Method: stringOrDefault(ec.Notify.Trigger.Method, "POST"),
+				Headers: ec.Notify.Trigger.Headers, ContentType: stringOrDefault(ec.Notify.Trigger.ContentType, "application/json"),
+				Body: ec.Notify.Trigger.Body, Events: normalizeEditableEvents(ec.Notify.Trigger.Events), TimeoutSeconds: timeoutOrDefault(ec.Notify.Trigger.TimeoutSeconds, 10),
+			},
 		},
 		AI: config.TOMLAIConfig{
 			Enabled: ec.AI.Enabled, Provider: strings.TrimSpace(ec.AI.Provider),
@@ -1168,4 +1207,18 @@ func editableSubgroupsFromTOML(values []config.TOMLRSSSubgroup) []EditableSubgro
 		result = append(result, EditableSubgroup{Name: value.Name, URL: value.URL, Season: value.Season, Offset: value.Offset, Filter: value.Filter, Exclude: value.Exclude, StartEpisode: value.StartEpisode, Enabled: enabled})
 	}
 	return result
+}
+
+func stringOrDefault(value, fallback string) string {
+	if strings.TrimSpace(value) == "" {
+		return fallback
+	}
+	return strings.TrimSpace(value)
+}
+
+func timeoutOrDefault(value, fallback int) int {
+	if value <= 0 {
+		return fallback
+	}
+	return value
 }

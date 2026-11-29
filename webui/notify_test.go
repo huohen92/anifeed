@@ -184,3 +184,35 @@ func TestAddedNotificationsBatch(t *testing.T) {
 		t.Fatalf("requests = %d content = %s", count, content)
 	}
 }
+
+func TestTriggerWebhookPayload(t *testing.T) {
+	type captured struct {
+		method string
+		auth   string
+		body   map[string]any
+	}
+	var got captured
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got.method = r.Method
+		got.auth = r.Header.Get("Authorization")
+		_ = json.NewDecoder(r.Body).Decode(&got.body)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+	s, _ := newTestServerWith(t, nil)
+	cfg := config.NotifyConfig{Trigger: config.TriggerWebhookConfig{
+		Enabled: true, URL: server.URL, Method: "POST", ContentType: "application/json",
+		Headers: "Authorization: Bearer test-token", Body: config.DefaultTriggerWebhookConfig().Body,
+		Events: config.DefaultNotifyEvents(), TimeoutSeconds: 5,
+	}}
+	payload := notifyPayload{Event: "run", Title: "运行", Status: "success", Added: 1}
+	if err := s.sendTriggerWebhook(cfg, "run", payload.Title, payload.Status, "第一行\n第二行", payload); err != nil {
+		t.Fatal(err)
+	}
+	if got.method != http.MethodPost || got.auth != "Bearer test-token" {
+		t.Fatalf("method=%s auth=%s", got.method, got.auth)
+	}
+	if got.body["event"] != "run" || got.body["text"] != "第一行\n第二行" || got.body["title"] != "运行" {
+		t.Fatalf("body=%+v", got.body)
+	}
+}

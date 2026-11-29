@@ -253,6 +253,35 @@ func MarshalTOML(cfg *TOMLConfig) ([]byte, error) {
 	b.WriteString("]\n")
 	b.WriteString("\n")
 
+	// [notify.trigger]
+	b.WriteString("[notify.trigger]\n")
+	trigger := cfg.Notify.Trigger
+	writeKV(&b, "enabled", strconv.FormatBool(trigger.Enabled))
+	writeKV(&b, "url", quote(trigger.URL))
+	method := strings.ToUpper(strings.TrimSpace(trigger.Method))
+	if method == "" {
+		method = "POST"
+	}
+	writeKV(&b, "method", quote(method))
+	writeKV(&b, "headers", quote(trigger.Headers))
+	contentType := strings.TrimSpace(trigger.ContentType)
+	if contentType == "" {
+		contentType = "application/json"
+	}
+	writeKV(&b, "content_type", quote(contentType))
+	writeKV(&b, "body", quote(trigger.Body))
+	triggerEvents := trigger.Events
+	if len(triggerEvents) == 0 {
+		triggerEvents = DefaultNotifyEvents()
+	}
+	writeKV(&b, "events", stringArray(triggerEvents))
+	timeoutSeconds := trigger.TimeoutSeconds
+	if timeoutSeconds <= 0 {
+		timeoutSeconds = 10
+	}
+	writeKV(&b, "timeout_seconds", strconv.Itoa(timeoutSeconds))
+	b.WriteString("\n")
+
 	// [ai]
 	b.WriteString("[ai]\n")
 	writeKV(&b, "enabled", strconv.FormatBool(cfg.AI.Enabled))

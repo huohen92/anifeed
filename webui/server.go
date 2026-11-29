@@ -181,6 +181,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/history", s.handleHistory)
 	mux.HandleFunc("GET /api/logs", s.handleLogs)
 	mux.HandleFunc("POST /api/notify/test", s.handleTestNotify)
+	mux.HandleFunc("POST /api/notify/trigger/test", s.handleTestTriggerWebhook)
 	mux.HandleFunc("POST /api/postprocess/run", s.handleRunPostProcess)
 	mux.HandleFunc("POST /api/auth/logout", s.handleLogout)
 	mux.HandleFunc("POST /api/auth/qrcode", s.handleStartQrcode)

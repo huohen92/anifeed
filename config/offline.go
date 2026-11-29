@@ -62,6 +62,17 @@ type AutoConfig struct {
 }
 
 // NotifyConfig controls the optional webhook notification.
+type TriggerWebhookConfig struct {
+	Enabled        bool
+	URL            string
+	Method         string
+	Headers        string
+	ContentType    string
+	Body           string
+	Events         []string
+	TimeoutSeconds int
+}
+
 type NotifyConfig struct {
 	Type                   string // auto | generic | wecom
 	Webhook                string
@@ -76,6 +87,7 @@ type NotifyConfig struct {
 	SkipNoChange           bool
 	HourlyEnabled          bool
 	HourlyHours            []int
+	Trigger                TriggerWebhookConfig
 }
 
 // TMDBConfig holds TMDB API settings.
@@ -267,10 +279,21 @@ func DefaultNotifyConfig() NotifyConfig {
 		Events:    DefaultNotifyEvents(),
 		OnSuccess: true,
 		OnError:   true,
+		Trigger:   DefaultTriggerWebhookConfig(),
 	}
 }
 
 // DefaultNotifyContent returns the sections included in text notifications.
+func DefaultTriggerWebhookConfig() TriggerWebhookConfig {
+	return TriggerWebhookConfig{
+		Method:         "POST",
+		ContentType:    "application/json",
+		Body:           "{\"event\":\"${event}\",\"title\":\"${title}\",\"status\":\"${status}\",\"text\":${text_json},\"timestamp\":\"${timestamp}\"}",
+		Events:         DefaultNotifyEvents(),
+		TimeoutSeconds: 10,
+	}
+}
+
 func DefaultNotifyContent() []string {
 	return []string{"summary", "details", "errors", "time"}
 }

@@ -97,7 +97,7 @@ func (s *Server) afterRun(kind string, ag *p115.Agent, results []p115.FeedRunRes
 }
 
 func (s *Server) checkIdleFeeds(cfg *config.Config) {
-	if cfg == nil || !cfg.Notify.IdleEnabled || !notifyEventEnabled(cfg.Notify, "idle") || strings.TrimSpace(cfg.Notify.Webhook) == "" {
+	if cfg == nil || !cfg.Notify.IdleEnabled || (!notifyEventEnabled(cfg.Notify, "idle") && !triggerEventEnabled(cfg.Notify, "idle")) || (strings.TrimSpace(cfg.Notify.Webhook) == "" && !cfg.Notify.Trigger.Enabled) {
 		return
 	}
 	days := cfg.Notify.IdleDays
@@ -145,11 +145,17 @@ func (s *Server) checkIdleFeeds(cfg *config.Config) {
 		IdleFeeds: reminders,
 		IdleDays:  days,
 	}
-	if err := postNotification(cfg.Notify, payload); err != nil {
-		log.Printf("[warning] 摸鱼提示发送失败: %v", err)
-		return
+	text := notificationText(cfg.Notify, payload)
+	if cfg.Notify.Webhook != "" {
+		if err := postRawNotification(cfg.Notify, text); err != nil {
+			log.Printf("[warning] 摸鱼提示发送失败: %v", err)
+			return
+		}
+		log.Printf("[notify] 摸鱼提示已发送")
 	}
-	log.Printf("[notify] 摸鱼提示已发送")
+	if err := s.sendTriggerWebhook(cfg.Notify, "idle", payload.Title, payload.Status, text, payload); err != nil {
+		log.Printf("[warning] 触发 Webhook 发送失败: %v", err)
+	}
 }
 
 func buildNotifyPayload(kind string, results []p115.FeedRunResult, runErr error) notifyPayload {
@@ -201,7 +207,7 @@ func notifyEventEnabled(cfg config.NotifyConfig, event string) bool {
 }
 
 func (s *Server) sendNotification(cfg config.NotifyConfig, payload notifyPayload) {
-	if cfg.Webhook == "" {
+	if cfg.Webhook == "" && !cfg.Trigger.Enabled {
 		return
 	}
 	if payload.Status == "success" && !cfg.OnSuccess {
@@ -210,11 +216,17 @@ func (s *Server) sendNotification(cfg config.NotifyConfig, payload notifyPayload
 	if payload.Status == "error" && !cfg.OnError {
 		return
 	}
-	if err := postNotification(cfg, payload); err != nil {
-		log.Printf("[warning] 通知发送失败: %v", err)
-		return
+	text := notificationText(cfg, payload)
+	if cfg.Webhook != "" {
+		if err := postRawNotification(cfg, text); err != nil {
+			log.Printf("[warning] 通知发送失败: %v", err)
+			return
+		}
+		log.Printf("[notify] 通知已发送")
 	}
-	log.Printf("[notify] 通知已发送")
+	if err := s.sendTriggerWebhook(cfg, payload.Event, payload.Title, payload.Status, text, payload); err != nil {
+		log.Printf("[warning] 触发 Webhook 发送失败: %v", err)
+	}
 }
 
 func (s *Server) sendTestNotification() error {

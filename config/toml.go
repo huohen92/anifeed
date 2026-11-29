@@ -128,19 +128,31 @@ type TOMLAutoConfig struct {
 
 // TOMLNotifyConfig controls webhook notifications.
 type TOMLNotifyConfig struct {
-	Type                   string   `toml:"type"`
-	Webhook                string   `toml:"webhook"`
-	Content                []string `toml:"content"`
-	Events                 []string `toml:"events"`
-	OnSuccess              *bool    `toml:"on_success"`
-	OnError                *bool    `toml:"on_error"`
-	IdleEnabled            bool     `toml:"idle_enabled"`
-	IdleDays               int      `toml:"idle_days"`
-	Template               string   `toml:"template"`
-	DownloadTimeoutMinutes int      `toml:"download_timeout_minutes"`
-	SkipNoChange           bool     `toml:"skip_no_change"`
-	HourlyEnabled          bool     `toml:"hourly_enabled"`
-	HourlyHours            []int    `toml:"hourly_hours"`
+	Type                   string                   `toml:"type"`
+	Webhook                string                   `toml:"webhook"`
+	Content                []string                 `toml:"content"`
+	Events                 []string                 `toml:"events"`
+	OnSuccess              *bool                    `toml:"on_success"`
+	OnError                *bool                    `toml:"on_error"`
+	IdleEnabled            bool                     `toml:"idle_enabled"`
+	IdleDays               int                      `toml:"idle_days"`
+	Template               string                   `toml:"template"`
+	DownloadTimeoutMinutes int                      `toml:"download_timeout_minutes"`
+	SkipNoChange           bool                     `toml:"skip_no_change"`
+	HourlyEnabled          bool                     `toml:"hourly_enabled"`
+	HourlyHours            []int                    `toml:"hourly_hours"`
+	Trigger                TOMLTriggerWebhookConfig `toml:"trigger"`
+}
+
+type TOMLTriggerWebhookConfig struct {
+	Enabled        bool     `toml:"enabled"`
+	URL            string   `toml:"url"`
+	Method         string   `toml:"method"`
+	Headers        string   `toml:"headers"`
+	ContentType    string   `toml:"content_type"`
+	Body           string   `toml:"body"`
+	Events         []string `toml:"events"`
+	TimeoutSeconds int      `toml:"timeout_seconds"`
 }
 
 // TOMLCompatConfig controls migration behaviour for legacy JSON files.

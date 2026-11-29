@@ -130,6 +130,7 @@ function initSettingsSections() {
     '自动应用最佳规则': 'subgroups',
     '字幕组别名': 'subgroups',
     '通知': 'download',
+    '触发 Webhook': 'download',
     '数据库与缓存': 'about',
     '关于': 'about',
   };
@@ -151,6 +152,7 @@ function initSettingsSections() {
     'TMDB': ['TMDB 接口', '接口地址、API Key 和图片代理'],
     '洗版': ['高级整理设置', '洗版、清理和迁移规则'],
     '通知': ['通知与推送', '推送渠道、事件开关和消息模板'],
+    '触发 Webhook': ['触发 Webhook', '通知事件触发外部 API'],
     '多字幕组': ['实验功能', '多字幕组与多 RSS 共存'],
     '自动备用字幕组': ['高级备用 RSS 设置', '失败触发、自动偏移和跳过策略'],
     '喜好字幕组': ['字幕组偏好', '自动备用和优先选择使用的字幕组顺序'],
@@ -230,6 +232,7 @@ function initMultiSelects() {
   const defs = [
     { trigger: '#ms-content-trigger', menu: '#ms-content-menu', label: '#ms-content-label', items: '#notify-content-summary, #notify-content-details, #notify-content-errors, #notify-content-time' },
     { trigger: '#ms-events-trigger', menu: '#ms-events-menu', label: '#ms-events-label', items: '.notify-event' },
+    { trigger: '#ms-trigger-events-trigger', menu: '#ms-trigger-events-menu', label: '#ms-trigger-events-label', items: '.trigger-event' },
   ];
   defs.forEach(function (def) {
     const trigger = $(def.trigger);
@@ -902,6 +905,25 @@ function renderSettingsPage() {
       </section>
 
       <section class="card">
+        <div class="section-title"><span class="ico">${icon('flow')}</span><div><h3>触发 Webhook</h3><p>通知事件触发外部 API，可调用 Tgto 等 Webhook</p></div></div>
+        <div class="section-body">
+          <label class="field span-2"><span>启用触发 Webhook</span><span class="check" style="height:36px"><span class="switch"><input type="checkbox" id="trigger-webhook-enabled" ${((((cfg.notify || {}).trigger) || {}).enabled) ? 'checked' : ''}><span></span></span><span>独立于上面的普通通知通道；事件命中后再次请求此地址</span></span></label>
+          <label class="field span-2"><span>请求地址</span><input class="input mono" id="trigger-webhook-url" value="${esc((((cfg.notify || {}).trigger) || {}).url || '')}" placeholder="https://tgto.example.com/api/..."></label>
+          <div class="form-grid">
+            <label class="field"><span>请求方法</span><select class="select" id="trigger-webhook-method">${['POST','GET','PUT','PATCH'].map(method => `<option value="${method}" ${(((((cfg.notify || {}).trigger) || {}).method) || 'POST') === method ? 'selected' : ''}>${method}</option>`).join('')}</select></label>
+            <label class="field"><span>Content-Type</span><input class="input mono" id="trigger-webhook-content-type" value="${esc((((cfg.notify || {}).trigger) || {}).content_type || 'application/json')}"></label>
+            <label class="field"><span>超时（秒）</span><input class="input" id="trigger-webhook-timeout" type="number" min="1" max="120" value="${Number((((cfg.notify || {}).trigger) || {}).timeout_seconds || 10)}"></label>
+          </div>
+          <label class="field span-2"><span>请求头</span><textarea class="textarea mono" id="trigger-webhook-headers" rows="3" placeholder="Authorization: Bearer TOKEN&#10;X-Webhook-Source: AniFeed">${esc((((cfg.notify || {}).trigger) || {}).headers || '')}</textarea><span class="hint">每行一个，格式 <code>名称: 值</code>；也可使用下方变量。</span></label>
+          <label class="field span-2"><span>请求体模板</span><textarea class="textarea mono" id="trigger-webhook-body" rows="7" spellcheck="false">${esc((((cfg.notify || {}).trigger) || {}).body || DEFAULT_TRIGGER_BODY)}</textarea><span class="hint">变量：<code>${'${event}'}</code> <code>${'${title}'}</code> <code>${'${status}'}</code> <code>${'${text}'}</code> <code>${'${text_json}'}</code> <code>${'${timestamp}'}</code> <code>${'${payload}'}</code>；<code>text_json</code> 已转义，适合直接放入 JSON。</span></label>
+          <label class="field span-2"><span>触发事件</span><div class="ms" data-ms="trigger-events"><button type="button" class="ms-trigger" id="ms-trigger-events-trigger"><span class="ms-label" id="ms-trigger-events-label">选择事件</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 10l5 5 5-5"/></svg></button><div class="ms-menu" id="ms-trigger-events-menu">
+            ${[['run','运行汇总'],['added','添加至云下载'],['completed','下载完成'],['failed','下载失败'],['idle','摸鱼提醒'],['hourly','整点更新'],['wash','洗版完成']].map(([key,label]) => `<label class="check-inline"><input type="checkbox" class="trigger-event" data-event="${key}" ${((((cfg.notify || {}).trigger) || {}).events || DEFAULT_NOTIFY_EVENTS).includes(key) ? 'checked' : ''}>${label}</label>`).join('')}
+          </div></div></label>
+          <div class="field-row"><button class="btn btn-sm" id="trigger-webhook-test">${icon('bell')}发送触发测试</button><span class="hint">保存后发送；测试会真实请求目标地址。</span></div>
+        </div>
+      </section>
+
+      <section class="card">
         <div class="section-title"><span class="ico">${icon('info')}</span><div><h3>关于</h3><p>AniFeed 项目信息</p></div></div>
         <div class="section-body">
           <div class="about-head"><span class="brand-mark"><img src="/logo.webp" alt="AniFeed"></span><div><h2>AniFeed</h2><p>RSS → 115 离线 · 自托管动漫下载管理</p></div></div>
@@ -1125,6 +1147,14 @@ function renderSettingsPage() {
     $('#qr-login').addEventListener('click', openQrModal);
     $('#logout-btn').addEventListener('click', logout);
     $('#notify-test').addEventListener('click', testNotification);
+    $('#trigger-webhook-test')?.addEventListener('click', async () => {
+      try {
+        await api('/api/notify/trigger/test', { method: 'POST', body: {} });
+        toast('触发 Webhook 测试已发送', 'success');
+      } catch (err) {
+        toast(err.message, 'error', 5200);
+      }
+    });
 
     $('#auto-backup-logic-help')?.addEventListener('click', () => openModal({
       title: '自动备用 RSS 完整逻辑',
@@ -1614,6 +1644,16 @@ function collectSettings() {
     skip_no_change: $('#set-notify-skip-no-change').checked,
     hourly_enabled: $('#set-notify-hourly').checked,
     hourly_hours: $('#set-notify-hours').value.split(/[,\s，]+/).map(Number).filter(n => Number.isInteger(n) && n >= 0 && n <= 23),
+    trigger: {
+      enabled: $('#trigger-webhook-enabled').checked,
+      url: $('#trigger-webhook-url').value.trim(),
+      method: $('#trigger-webhook-method').value,
+      headers: $('#trigger-webhook-headers').value,
+      content_type: $('#trigger-webhook-content-type').value.trim(),
+      body: $('#trigger-webhook-body').value,
+      events: [...document.querySelectorAll('.trigger-event')].filter(el => el.checked).map(el => el.dataset.event),
+      timeout_seconds: Number($('#trigger-webhook-timeout').value || 10),
+    },
   };
   cfg.ai = {
     enabled: $('#set-ai-enabled').checked,

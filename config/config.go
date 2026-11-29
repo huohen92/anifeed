@@ -497,6 +497,41 @@ func Resolve(cli CLIParams, toml *TOMLConfig, tomlPath string, legacy *LegacyCon
 		cfg.Notify.SkipNoChange = toml.Notify.SkipNoChange
 		cfg.Notify.HourlyEnabled = toml.Notify.HourlyEnabled
 		cfg.Notify.HourlyHours = normalizeHours(toml.Notify.HourlyHours)
+		cfg.Notify.Trigger = TriggerWebhookConfig{
+			Enabled:        toml.Notify.Trigger.Enabled,
+			URL:            strings.TrimSpace(toml.Notify.Trigger.URL),
+			Method:         strings.ToUpper(strings.TrimSpace(toml.Notify.Trigger.Method)),
+			Headers:        toml.Notify.Trigger.Headers,
+			ContentType:    strings.TrimSpace(toml.Notify.Trigger.ContentType),
+			Body:           toml.Notify.Trigger.Body,
+			Events:         normalizeNotifyEvents(toml.Notify.Trigger.Events),
+			TimeoutSeconds: toml.Notify.Trigger.TimeoutSeconds,
+		}
+		if cfg.Notify.Trigger.Method == "" {
+			cfg.Notify.Trigger.Method = "POST"
+		}
+		if cfg.Notify.Trigger.ContentType == "" {
+			cfg.Notify.Trigger.ContentType = "application/json"
+		}
+		if cfg.Notify.Trigger.TimeoutSeconds <= 0 {
+			cfg.Notify.Trigger.TimeoutSeconds = 10
+		}
+		if len(cfg.Notify.Trigger.Events) == 0 {
+			cfg.Notify.Trigger.Events = DefaultNotifyEvents()
+		}
+		if strings.TrimSpace(cfg.Notify.Trigger.Body) == "" {
+			cfg.Notify.Trigger = func() TriggerWebhookConfig {
+				d := DefaultTriggerWebhookConfig()
+				d.Enabled = cfg.Notify.Trigger.Enabled
+				d.URL = cfg.Notify.Trigger.URL
+				d.Method = cfg.Notify.Trigger.Method
+				d.Headers = cfg.Notify.Trigger.Headers
+				d.ContentType = cfg.Notify.Trigger.ContentType
+				d.Events = cfg.Notify.Trigger.Events
+				d.TimeoutSeconds = cfg.Notify.Trigger.TimeoutSeconds
+				return d
+			}()
+		}
 		cfg.AI = AIConfig{
 			Enabled: toml.AI.Enabled, Provider: strings.TrimSpace(toml.AI.Provider),
 			BaseURL: strings.TrimSpace(toml.AI.BaseURL), APIKey: strings.TrimSpace(toml.AI.APIKey),

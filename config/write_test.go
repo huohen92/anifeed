@@ -66,6 +66,9 @@ func sampleTOMLConfig() *TOMLConfig {
 			Template:               DefaultNotifyTemplate(),
 			DownloadTimeoutMinutes: 180,
 			HourlyHours:            []int{},
+			Trigger: TOMLTriggerWebhookConfig{
+				Method: "POST", ContentType: "application/json", Events: DefaultNotifyEvents(), TimeoutSeconds: 10,
+			},
 		},
 		RSS: []TOMLRSSConfig{
 			{

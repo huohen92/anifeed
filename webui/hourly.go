@@ -24,7 +24,7 @@ func (s *Server) startHourlyNotifyLoop(ctx context.Context) {
 				continue
 			}
 			cfg := s.configSnapshot()
-			if cfg == nil || !cfg.Notify.HourlyEnabled || !notifyEventEnabled(cfg.Notify, "hourly") || strings.TrimSpace(cfg.Notify.Webhook) == "" {
+			if cfg == nil || !cfg.Notify.HourlyEnabled || (!notifyEventEnabled(cfg.Notify, "hourly") && !triggerEventEnabled(cfg.Notify, "hourly")) || (strings.TrimSpace(cfg.Notify.Webhook) == "" && !cfg.Notify.Trigger.Enabled) {
 				continue
 			}
 			if len(cfg.Notify.HourlyHours) > 0 && !containsHour(cfg.Notify.HourlyHours, now.Hour()) {
@@ -137,11 +137,17 @@ func (s *Server) sendHourlySummary() {
 	if added == 0 {
 		lines = append(lines, "- 暂无更新记录")
 	}
-	if err := postRawNotification(cfg.Notify, strings.Join(lines, "\n")); err != nil {
-		log.Printf("[warning] 整点推送发送失败: %v", err)
-		return
+	text := strings.Join(lines, "\n")
+	if cfg.Notify.Webhook != "" {
+		if err := postRawNotification(cfg.Notify, text); err != nil {
+			log.Printf("[warning] 整点推送发送失败: %v", err)
+			return
+		}
+		log.Printf("[notify] 整点更新推送已发送")
 	}
-	log.Printf("[notify] 整点更新推送已发送")
+	if err := s.sendTriggerWebhook(cfg.Notify, "hourly", "AniFeed 整点更新", "success", text, map[string]any{"text": text, "today": today, "pending": pending}); err != nil {
+		log.Printf("[warning] 触发 Webhook 发送失败: %v", err)
+	}
 }
 
 func sameLocalDate(value, now time.Time) bool {

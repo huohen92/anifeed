@@ -112,6 +112,7 @@ function urlSubgroupName(rawUrl) {
 }
 
 const DEFAULT_NOTIFY_EVENTS = ['run', 'added', 'completed', 'failed', 'idle', 'hourly', 'wash'];
+const DEFAULT_TRIGGER_BODY = '{\n  "event": "${event}",\n  "title": "${title}",\n  "status": "${status}",\n  "text": ${text_json},\n  "timestamp": "${timestamp}"\n}';
 
 const DEFAULT_NOTIFY_TEMPLATE = `通知
 事件类型: \${action}

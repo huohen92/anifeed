@@ -340,7 +340,7 @@ func washDeleteReason(keep, deleted washCandidate, preferred []string) string {
 }
 
 func (s *Server) sendWashNotification(cfg *config.Config, mode string, groups []washGroupView, deleted []washFileView, failed []string) {
-	if cfg == nil || !notifyEventEnabled(cfg.Notify, "wash") || strings.TrimSpace(cfg.Notify.Webhook) == "" {
+	if cfg == nil || (!notifyEventEnabled(cfg.Notify, "wash") && !triggerEventEnabled(cfg.Notify, "wash")) || (strings.TrimSpace(cfg.Notify.Webhook) == "" && !cfg.Notify.Trigger.Enabled) {
 		return
 	}
 	modeText := "安全模式（只处理下载记录）"
@@ -374,8 +374,14 @@ func (s *Server) sendWashNotification(cfg *config.Config, mode string, groups []
 			lines = append(lines, "- "+message)
 		}
 	}
-	if err := postRawNotification(cfg.Notify, strings.Join(lines, "\n")); err != nil {
-		logNotifyError(err)
+	text := strings.Join(lines, "\n")
+	if cfg.Notify.Webhook != "" {
+		if err := postRawNotification(cfg.Notify, text); err != nil {
+			logNotifyError(err)
+		}
+	}
+	if err := s.sendTriggerWebhook(cfg.Notify, "wash", "AniFeed 洗版完成", "success", text, map[string]any{"text": text, "deleted": len(deleted), "failed": len(failed)}); err != nil {
+		log.Printf("[warning] 触发 Webhook 发送失败: %v", err)
 	}
 }
 
