@@ -401,6 +401,9 @@
   box-shadow: var(--shadow-md); max-height: 280px; overflow: auto;
 }
 .ms-menu.open { display: block; }
+.ms-menu.drop-up { top: auto; bottom: calc(100% + 6px); }
+.settings-fold:has(.ms-menu.open),
+.settings-fold:has(.ms-menu.open) > .settings-fold-body { overflow: visible; }
 .ms-menu .ms-item,
 .ms-menu .check-inline {
   display: flex; align-items: center; gap: 9px; padding: 8px 10px;

@@ -255,10 +255,17 @@ function initMultiSelects() {
       event.stopPropagation();
       const open = menu.classList.toggle('open');
       trigger.setAttribute('aria-expanded', open ? 'true' : 'false');
+      menu.classList.remove('drop-up');
+      if (open) {
+        requestAnimationFrame(function () {
+          const rect = menu.getBoundingClientRect();
+          if (rect.bottom > window.innerHeight - 12) menu.classList.add('drop-up');
+        });
+      }
     });
     $$(def.items).forEach(function (el) { el.addEventListener('change', sync); });
     document.addEventListener('click', function (event) {
-      if (!menu.contains(event.target) && !trigger.contains(event.target)) menu.classList.remove('open');
+      if (!menu.contains(event.target) && !trigger.contains(event.target)) { menu.classList.remove('open'); menu.classList.remove('drop-up'); }
     });
     sync();
   });

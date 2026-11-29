@@ -728,7 +728,12 @@ async function loadAIPage() {
 function syncAINav() {
   const apply = ai => {
     state.aiEnabled = !!((ai || {}).enabled);
-    document.querySelectorAll('#ai-fab, #ai-fab-mobile').forEach(el => el.classList.toggle('is-disabled', !state.aiEnabled));
+    const hide = !state.aiEnabled;
+    document.querySelectorAll('#ai-fab, #ai-fab-mobile, [data-route="ai"]').forEach(el => {
+      el.classList.toggle('hidden', hide);
+      el.setAttribute('aria-hidden', hide ? 'true' : 'false');
+    });
+    if (hide && currentRoute() === 'ai') location.hash = '#/dashboard';
   };
   if (state.config) { apply((state.config.ai || {})); return; }
   api('/api/config').then(r => apply((r.config || {}).ai)).catch(err => console.debug('[AniFeed]', err));
@@ -1090,6 +1095,7 @@ async function hydrateQuarters() {
 
 function applyConfigState(config, meta) {
   state.config = config;
+  syncAINav();
   if (meta) state.meta = meta;
   document.body.classList.toggle('hide-hints', !!(config && config.lab && config.lab.hide_hints));
   setTimeout(hydrateQuarters, 600);
