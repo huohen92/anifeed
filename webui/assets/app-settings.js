@@ -251,21 +251,49 @@ function initMultiSelects() {
       label.textContent = names.length ? names.join('、') : '未选择';
       label.classList.toggle('is-empty', names.length === 0);
     };
+    const menuHome = menu.parentNode;
+    const menuNext = menu.nextSibling;
+    const closeMenu = function () {
+      menu.classList.remove('open', 'drop-up', 'mobile-sheet');
+      trigger.setAttribute('aria-expanded', 'false');
+      menu.style.cssText = '';
+      if (menu.parentNode !== menuHome) menuHome.insertBefore(menu, menuNext);
+    };
     trigger.addEventListener('click', function (event) {
       event.stopPropagation();
-      const open = menu.classList.toggle('open');
-      trigger.setAttribute('aria-expanded', open ? 'true' : 'false');
-      menu.classList.remove('drop-up');
-      if (open) {
+      const open = !menu.classList.contains('open');
+      if (!open) { closeMenu(); return; }
+      menu.classList.remove('drop-up', 'mobile-sheet');
+      if (window.innerWidth <= 860) {
+        document.body.appendChild(menu);
+        menu.classList.add('open', 'mobile-sheet');
+        const rect = trigger.getBoundingClientRect();
+        const maxSheet = Math.min(420, Math.floor(window.innerHeight * .52));
+        const desired = Math.min(menu.getBoundingClientRect().height, maxSheet);
+        const documentTop = window.scrollY + rect.top;
+        const height = Math.max(120, Math.min(desired, documentTop - 12));
+        Object.assign(menu.style, {
+          position: 'absolute',
+          top: (documentTop - height - 4) + 'px',
+          left: (window.scrollX + 12) + 'px',
+          width: (document.documentElement.clientWidth - 24) + 'px',
+          right: 'auto', bottom: 'auto',
+          maxHeight: height + 'px', zIndex: '90'
+        });
+      } else {
+        menu.classList.add('open');
         requestAnimationFrame(function () {
           const rect = menu.getBoundingClientRect();
-          if (rect.bottom > window.innerHeight - 12) menu.classList.add('drop-up');
+          const inset = 12;
+          menu.style.maxHeight = '';
+          if (rect.bottom > window.innerHeight - inset) menu.classList.add('drop-up');
         });
       }
+      trigger.setAttribute('aria-expanded', 'true');
     });
     $$(def.items).forEach(function (el) { el.addEventListener('change', sync); });
     document.addEventListener('click', function (event) {
-      if (!menu.contains(event.target) && !trigger.contains(event.target)) { menu.classList.remove('open'); menu.classList.remove('drop-up'); }
+      if (!menu.contains(event.target) && !trigger.contains(event.target)) closeMenu();
     });
     sync();
   });
