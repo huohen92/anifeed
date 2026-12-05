@@ -185,7 +185,7 @@ func (s *Server) handlePosterRefresh(w http.ResponseWriter, r *http.Request) {
 			writeAPIError(w, http.StatusBadRequest, "该订阅未绑定 BGM 链接")
 			return
 		}
-		info, err = fetchBangumiCover(bgmID)
+		info, err = fetchBangumiCover(s.bgmAPIBase(), bgmID)
 	case "tmdb":
 		if tmdbID == "" || cfg.TMDB.APIKey == "" {
 			writeAPIError(w, http.StatusBadRequest, "该订阅未关联 TMDB，或未配置 TMDB API Key")
@@ -200,7 +200,7 @@ func (s *Server) handlePosterRefresh(w http.ResponseWriter, r *http.Request) {
 		info, err = s.fetchCover(source, sourceID, payload.URL)
 	default:
 		if bgmID != "" {
-			info, err = fetchBangumiCover(bgmID)
+			info, err = fetchBangumiCover(s.bgmAPIBase(), bgmID)
 		} else if tmdbID != "" && cfg.TMDB.APIKey != "" {
 			info, err = s.fetchTMDBPoster(tmdbID, payload.TmdbType)
 		} else if sourceID != "" {

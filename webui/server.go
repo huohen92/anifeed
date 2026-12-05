@@ -181,6 +181,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/history", s.handleHistory)
 	mux.HandleFunc("GET /api/logs", s.handleLogs)
 	mux.HandleFunc("POST /api/notify/test", s.handleTestNotify)
+	mux.HandleFunc("POST /api/proxy/test", s.handleProxyTest)
 	mux.HandleFunc("POST /api/notify/trigger/test", s.handleTestTriggerWebhook)
 	mux.HandleFunc("POST /api/postprocess/run", s.handleRunPostProcess)
 	mux.HandleFunc("POST /api/auth/logout", s.handleLogout)
@@ -194,6 +195,8 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("/api/downloaders/qb/test", s.handleQBTest)
 	mux.HandleFunc("/api/ai/chat", s.handleAIChat)
+	mux.HandleFunc("/api/ai/models", s.handleAIModels)
+	mux.HandleFunc("/api/ai/test", s.handleAITest)
 	mux.HandleFunc("/api/feeds/subgroup-resolve", s.handleSubgroupResolve)
 	mux.HandleFunc("/api/subgroup-aliases", s.handleSubgroupAliases)
 	mux.HandleFunc("/api/feeds/offset-suggest", s.handleOffsetSuggest)

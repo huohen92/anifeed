@@ -13,7 +13,7 @@ if ! command -v musl-gcc >/dev/null 2>&1; then
   exit 1
 fi
 
-BINARY_VERSION="${BINARY_VERSION:-0.3.12}"
+BINARY_VERSION="${BINARY_VERSION:-0.3.13}"
 VERSION="$(sed -n 's/^version[[:space:]]*=[[:space:]]*//p' fpk-native/manifest | head -n 1 | tr -d '[:space:]')"
 [ -n "$VERSION" ] || { echo "cannot read version from fpk-native/manifest" >&2; exit 1; }
 
@@ -25,5 +25,5 @@ ${GO:-go} build -trimpath \
 
 mkdir -p dist
 fnpack build --directory fpk-native
-mv -f anifeed-native.fpk "dist/AniFeed-${VERSION}-x86-native.fpk"
+mv -f anifeed.fpk "dist/AniFeed-${VERSION}-x86-native.fpk"
 echo "built: dist/AniFeed-${VERSION}-x86-native.fpk"

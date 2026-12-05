@@ -1113,3 +1113,33 @@ body.hide-hints .switch-desc { display: block !important; opacity: 0; }
   pointer-events: none;
   background: rgba(0, 0, 0, .42);
 }
+
+/* ===== 代理测试结果（参考 ani-rss） ===== */
+.proxy-test-result {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface-2);
+}
+.proxy-test-result.hidden { display: none !important; }
+.proxy-test-result.is-error { border-color: color-mix(in srgb, var(--danger) 40%, var(--border)); background: color-mix(in srgb, var(--danger-soft) 60%, var(--surface)); }
+.proxy-test-main { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.proxy-test-icon { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; flex: none; border-radius: 7px; color: var(--success); background: var(--success-soft); }
+.proxy-test-result.is-error .proxy-test-icon { color: var(--danger); background: var(--danger-soft); }
+.proxy-test-icon svg { width: 15px; height: 15px; }
+.proxy-test-main > div { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.proxy-test-main strong { font-size: 12px; font-weight: 650; color: var(--text); }
+.proxy-test-main small { max-width: min(560px, 52vw); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); font-family: var(--mono); font-size: 10.5px; }
+.proxy-test-main .proxy-test-error { color: var(--danger); font-family: inherit; white-space: normal; overflow: visible; text-overflow: clip; }
+.proxy-test-metrics { display: flex; align-items: center; gap: 6px; flex: none; }
+@media (max-width: 700px) {
+  .proxy-test-result { align-items: stretch; flex-direction: column; gap: 8px; }
+  .proxy-test-main small { max-width: 100%; }
+  .proxy-test-metrics { align-self: flex-start; }
+}

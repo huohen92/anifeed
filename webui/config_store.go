@@ -45,7 +45,11 @@ type EditableP115 struct {
 
 // EditableProxy is the [proxy] section exposed to the UI.
 type EditableProxy struct {
-	HTTP string `json:"http"`
+	Enabled  bool   `json:"enabled"`
+	Type     string `json:"type"`
+	HTTP     string `json:"http"`
+	Username string `json:"username"`
+	Password string `json:"password"`
 }
 
 // EditableSubscription holds source and network defaults.
@@ -81,6 +85,10 @@ type EditableOffline struct {
 }
 
 // EditableTMDB holds TMDB API settings.
+type EditableBGM struct {
+	API string `json:"api"`
+}
+
 type EditableTMDB struct {
 	API    string `json:"api"`
 	APIKey string `json:"api_key"`
@@ -252,6 +260,7 @@ type EditableConfig struct {
 	Offline      EditableOffline         `json:"offline"`
 	Rename       EditableRename          `json:"rename"`
 	TMDB         EditableTMDB            `json:"tmdb"`
+	BGM          EditableBGM             `json:"bgm"`
 	Auto         EditableAuto            `json:"auto"`
 	Notify       EditableNotify          `json:"notify"`
 	AI           EditableAI              `json:"ai"`
@@ -316,7 +325,7 @@ func (s *Server) loadEditable() (*ConfigResponse, error) {
 			CooldownMinMs: cfg.P115.CooldownMinMs,
 			CooldownMaxMs: cfg.P115.CooldownMaxMs,
 		},
-		Proxy: EditableProxy{HTTP: cfg.Proxy.HTTP},
+		Proxy: EditableProxy{Enabled: cfg.Proxy.Enabled, Type: cfg.Proxy.Type, HTTP: cfg.Proxy.HTTP, Username: cfg.Proxy.Username, Password: cfg.Proxy.Password},
 		Subscription: EditableSubscription{
 			MikanHost:         cfg.Subscription.MikanHost,
 			RSSTimeoutSeconds: cfg.Subscription.RSSTimeoutSeconds,
@@ -356,6 +365,7 @@ func (s *Server) loadEditable() (*ConfigResponse, error) {
 			APIKey: cfg.TMDB.APIKey,
 			Image:  cfg.TMDB.Image,
 		},
+		BGM: EditableBGM{API: cfg.BGM.API},
 		Auto: EditableAuto{
 			Enabled:         cfg.Auto.Enabled,
 			IntervalMinutes: cfg.Auto.IntervalMinutes,
@@ -771,13 +781,16 @@ func buildTOMLConfig(ec *EditableConfig, configPath string) (*config.TOMLConfig,
 	}
 
 	proxy := strings.TrimSpace(ec.Proxy.HTTP)
+	if proxy != "" && !strings.Contains(proxy, "://") {
+		proxy = stringOrDefault(ec.Proxy.Type, "http") + "://" + proxy
+	}
 	if proxy != "" {
 		u, err := url.Parse(proxy)
 		if err != nil || u.Scheme == "" || u.Host == "" {
 			return nil, "", fmt.Errorf("代理地址格式不正确，应形如 http://127.0.0.1:10809")
 		}
-		if u.Scheme != "http" && u.Scheme != "https" {
-			return nil, "", fmt.Errorf("代理地址仅支持 http/https")
+		if u.Scheme != "http" && u.Scheme != "https" && u.Scheme != "socks5" {
+			return nil, "", fmt.Errorf("代理地址仅支持 http / https / socks5")
 		}
 	}
 
@@ -825,7 +838,7 @@ func buildTOMLConfig(ec *EditableConfig, configPath string) (*config.TOMLConfig,
 			CooldownMinMs: ec.P115.CooldownMinMs,
 			CooldownMaxMs: ec.P115.CooldownMaxMs,
 		},
-		Proxy: config.TOMLProxyConfig{HTTP: proxy},
+		Proxy: config.TOMLProxyConfig{Enabled: &ec.Proxy.Enabled, Type: stringOrDefault(ec.Proxy.Type, "http"), HTTP: proxy, Username: strings.TrimSpace(ec.Proxy.Username), Password: ec.Proxy.Password},
 		Subscription: config.TOMLSubscriptionConfig{
 			MikanHost:         strings.TrimSpace(ec.Subscription.MikanHost),
 			RSSTimeoutSeconds: ec.Subscription.RSSTimeoutSeconds,
@@ -875,6 +888,7 @@ func buildTOMLConfig(ec *EditableConfig, configPath string) (*config.TOMLConfig,
 			APIKey: strings.TrimSpace(ec.TMDB.APIKey),
 			Image:  strings.TrimSpace(ec.TMDB.Image),
 		},
+		BGM: config.TOMLBGMConfig{API: stringOrDefault(ec.BGM.API, "https://api.bgm.tv")},
 		Auto: config.TOMLAutoConfig{
 			Enabled:         ec.Auto.Enabled,
 			IntervalMinutes: ec.Auto.IntervalMinutes,

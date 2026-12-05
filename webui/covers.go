@@ -13,6 +13,13 @@ import (
 
 var bangumiAPIBase = "https://api.bgm.tv"
 
+func (s *Server) bgmAPIBase() string {
+	if cfg := s.configSnapshot(); cfg != nil && strings.TrimSpace(cfg.BGM.API) != "" {
+		return strings.TrimRight(strings.TrimSpace(cfg.BGM.API), "/")
+	}
+	return strings.TrimRight(bangumiAPIBase, "/")
+}
+
 type coverEntry struct {
 	Cover   string
 	Title   string
@@ -64,7 +71,7 @@ func (s *Server) handleFeedCover(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusOK, coverResponse{Cover: cached.Cover, Title: cached.Title, Score: cached.Score})
 			return
 		}
-		if info, err := fetchBangumiCover(bgmID); err == nil && info.Cover != "" {
+		if info, err := fetchBangumiCover(s.bgmAPIBase(), bgmID); err == nil && info.Cover != "" {
 			info = s.cacheRemoteCover(rawURL, info)
 			entry := coverEntry{Cover: info.Cover, Title: info.Title, Score: info.Score, Expires: time.Now().Add(6 * time.Hour)}
 			s.coverMu.Lock()
@@ -172,13 +179,13 @@ func (s *Server) fetchCover(source, id, rawURL string) (coverResponse, error) {
 	case config.SourceMikan:
 		return fetchMikanCover(id, rawURL)
 	case config.SourceAniBT, config.SourceAnimeGarden:
-		return fetchBangumiCover(id)
+		return fetchBangumiCover(s.bgmAPIBase(), id)
 	default:
 		return coverResponse{}, fmt.Errorf("该来源不支持海报")
 	}
 }
 
-func fetchBangumiCover(id string) (coverResponse, error) {
+func fetchBangumiCover(base, id string) (coverResponse, error) {
 	var payload struct {
 		Name   string `json:"name"`
 		NameCN string `json:"name_cn"`
@@ -194,7 +201,7 @@ func fetchBangumiCover(id string) (coverResponse, error) {
 	}
 	var fetchErr error
 	for attempt := 0; attempt < 3; attempt++ {
-		fetchErr = fetchBrowseJSON(bangumiAPIBase+"/v0/subjects/"+url.PathEscape(id), &payload)
+		fetchErr = fetchBrowseJSON(strings.TrimRight(base, "/")+"/v0/subjects/"+url.PathEscape(id), &payload)
 		if fetchErr == nil {
 			break
 		}

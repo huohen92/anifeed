@@ -49,7 +49,7 @@ func (s *Server) recordAutoBackupFailures(cfg *config.Config, results []p115.Fee
 				s.backupMu.Unlock()
 				log.Printf("[auto-backup] 主 RSS 连续添加失败 %d/%d: %s", count, threshold, feed.Name)
 				if trigger {
-					go s.autoBackupSubgroups(cfg, feed.Url)
+					go s.autoBackupSubgroups(cfg, feed.Url, "failure")
 				}
 			} else if result.Error == "" {
 				s.backupFailures[feed.Url] = 0
@@ -64,7 +64,7 @@ func (s *Server) recordAutoBackupFailures(cfg *config.Config, results []p115.Fee
 
 // autoBackupSubgroups adds a preferred backup RSS when the main feed is missing
 // episodes and that subgroup already has one of those episodes.
-func (s *Server) autoBackupSubgroups(cfg *config.Config, onlyURL string) {
+func (s *Server) autoBackupSubgroups(cfg *config.Config, onlyURL, reason string) {
 	if cfg == nil || !cfg.Lab.AutoBackupSubgroup {
 		return
 	}
@@ -76,6 +76,11 @@ func (s *Server) autoBackupSubgroups(cfg *config.Config, onlyURL string) {
 	}
 	defer st.Close()
 	changed := false
+	type backupNotice struct {
+		feed   config.RssConfig
+		groups []config.RssSubgroup
+	}
+	notices := []backupNotice{}
 	for site, feeds := range cfg.RSS {
 		for i := range feeds {
 			feed := &feeds[i]
@@ -152,7 +157,7 @@ func (s *Server) autoBackupSubgroups(cfg *config.Config, onlyURL string) {
 					}
 					mainNeedsOffset := mainOffset != 0 || detectSeason(feed.Name) > 1
 					if (feed.AutoOffset || cfg.Lab.AutoOffset) && mainNeedsOffset {
-						if suggestion, err := s.suggestOffset(cfg, feed, group.RSS); err == nil {
+						if suggestion, err := s.suggestOffsetPreferred(cfg, feed, group.RSS); err == nil {
 							backupSeason = suggestion.Season
 							backupOffset = suggestion.Offset
 							log.Printf("[auto-offset] %s / %s → TMDB S%02d, offset %+d (%d/%d)", feed.Name, group.Name, suggestion.Season, suggestion.Offset, suggestion.Samples, suggestion.Total)
@@ -173,6 +178,7 @@ func (s *Server) autoBackupSubgroups(cfg *config.Config, onlyURL string) {
 				continue
 			}
 			feed.Subgroups = append(feed.Subgroups, additions...)
+			notices = append(notices, backupNotice{feed: *feed, groups: additions})
 			cfg.RSS[site] = feeds
 			changed = true
 			log.Printf("[auto-backup] %s 添加 %d 个备用字幕组", feed.Name, len(additions))
@@ -212,6 +218,10 @@ func (s *Server) autoBackupSubgroups(cfg *config.Config, onlyURL string) {
 	}
 	if _, err := s.saveEditable(&resp.Config); err != nil {
 		log.Printf("[auto-backup] 保存备用字幕组失败: %v", err)
+		return
+	}
+	for _, notice := range notices {
+		s.sendBackupNotification(cfg, notice.feed, notice.groups, reason)
 	}
 }
 
@@ -268,7 +278,7 @@ func (s *Server) checkIdleAutoBackup(cfg *config.Config) {
 			s.idleBackupDay[feed.Url] = dayKey
 			s.backupMu.Unlock()
 			log.Printf("[auto-backup] 摸鱼 %d 天，检查备用 RSS: %s", days, feed.Name)
-			s.autoBackupSubgroups(cfg, feed.Url)
+			s.autoBackupSubgroups(cfg, feed.Url, "idle")
 		}
 	}
 }
@@ -285,4 +295,51 @@ func autoBackupIdleEnabled(cfg *config.Config, feed config.RssConfig) bool {
 		return *feed.AutoBackupIdle
 	}
 	return cfg != nil && cfg.Lab.AutoBackupIdle
+}
+
+// sendBackupNotification reports backup RSS additions through the normal
+// notification channel and/or the independent trigger webhook.
+func (s *Server) sendBackupNotification(cfg *config.Config, feed config.RssConfig, groups []config.RssSubgroup, reason string) {
+	if cfg == nil || len(groups) == 0 {
+		return
+	}
+	if !notifyEventEnabled(cfg.Notify, "backup") && !triggerEventEnabled(cfg.Notify, "backup") {
+		return
+	}
+	reasonText := "摸鱼提醒"
+	if reason == "failure" {
+		reasonText = "主 RSS 连续添加失败"
+	}
+	var lines []string
+	lines = append(lines, "AniFeed 自动添加备用 RSS")
+	lines = append(lines, "订阅："+strings.TrimSpace(feed.Name))
+	lines = append(lines, "原因："+reasonText)
+	lines = append(lines, "新增备用字幕组：")
+	for _, group := range groups {
+		name := strings.TrimSpace(group.Name)
+		if name == "" {
+			name = strings.TrimSpace(group.URL)
+		}
+		if name != "" {
+			lines = append(lines, "- "+name)
+		}
+	}
+	text := strings.Join(lines, "\n")
+	if strings.TrimSpace(cfg.Notify.Webhook) != "" {
+		if err := postRawNotification(cfg.Notify, text); err != nil {
+			log.Printf("[warning] 备用 RSS 通知发送失败: %v", err)
+		}
+	}
+	payload := map[string]any{
+		"feed": feed.Name, "reason": reason, "groups": func() []string {
+			out := make([]string, 0, len(groups))
+			for _, group := range groups {
+				out = append(out, group.Name)
+			}
+			return out
+		}(),
+	}
+	if err := s.sendTriggerWebhook(cfg.Notify, "backup", "AniFeed 自动添加备用 RSS", "success", text, payload); err != nil {
+		log.Printf("[warning] 备用 RSS 触发 Webhook 发送失败: %v", err)
+	}
 }

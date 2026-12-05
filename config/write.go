@@ -83,7 +83,19 @@ func MarshalTOML(cfg *TOMLConfig) ([]byte, error) {
 	if proxy == "" {
 		proxy = "http://127.0.0.1:10809"
 	}
+	proxyType := strings.ToLower(strings.TrimSpace(cfg.Proxy.Type))
+	if proxyType == "" {
+		proxyType = "http"
+	}
+	proxyEnabled := true
+	if cfg.Proxy.Enabled != nil {
+		proxyEnabled = *cfg.Proxy.Enabled
+	}
+	writeKV(&b, "enabled", strconv.FormatBool(proxyEnabled))
+	writeKV(&b, "type", quote(proxyType))
 	writeKV(&b, "http", quote(proxy))
+	writeKV(&b, "username", quote(cfg.Proxy.Username))
+	writeKV(&b, "password", quote(cfg.Proxy.Password))
 	b.WriteString("\n")
 
 	// [subscription]
@@ -189,6 +201,15 @@ func MarshalTOML(cfg *TOMLConfig) ([]byte, error) {
 	writeKV(&b, "api", quote(cfg.TMDB.API))
 	writeKV(&b, "api_key", quote(cfg.TMDB.APIKey))
 	writeKV(&b, "image", quote(cfg.TMDB.Image))
+	b.WriteString("\n")
+
+	// [bgm]
+	b.WriteString("[bgm]\n")
+	bgmAPI := strings.TrimSpace(cfg.BGM.API)
+	if bgmAPI == "" {
+		bgmAPI = "https://api.bgm.tv"
+	}
+	writeKV(&b, "api", quote(bgmAPI))
 	b.WriteString("\n")
 
 	// [auto]

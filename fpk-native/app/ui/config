@@ -1,6 +1,6 @@
 {
   ".url": {
-    "anifeed-native.main": {
+    "anifeed.main": {
       "title": "AniFeed",
       "icon": "images/icon_{0}.png",
       "type": "url",

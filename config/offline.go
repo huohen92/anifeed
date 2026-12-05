@@ -298,6 +298,11 @@ func DefaultNotifyContent() []string {
 	return []string{"summary", "details", "errors", "time"}
 }
 
+// DefaultBGMConfig returns the default Bangumi API endpoint.
+func DefaultBGMConfig() BGMConfig {
+	return BGMConfig{API: "https://api.bgm.tv"}
+}
+
 // DefaultTMDBConfig returns the default TMDB endpoints.
 // DefaultSubscriptionConfig returns source and network defaults.
 func DefaultTMDBConfig() TMDBConfig {
@@ -330,11 +335,11 @@ BGM集标题: ${bgmEpisodeTitle}`
 
 // DefaultNotifyEvents returns all supported notification event keys.
 func DefaultNotifyEvents() []string {
-	return []string{"run", "added", "completed", "failed", "idle", "hourly", "wash"}
+	return []string{"run", "added", "completed", "failed", "backup", "idle", "hourly", "wash"}
 }
 
 func normalizeNotifyEvents(values []string) []string {
-	allowed := map[string]bool{"run": true, "added": true, "completed": true, "failed": true, "idle": true, "hourly": true, "wash": true}
+	allowed := map[string]bool{"run": true, "added": true, "completed": true, "failed": true, "backup": true, "idle": true, "hourly": true, "wash": true}
 	seen := map[string]bool{}
 	result := make([]string, 0, len(values))
 	for _, value := range values {
@@ -345,4 +350,13 @@ func normalizeNotifyEvents(values []string) []string {
 		}
 	}
 	return result
+}
+
+func notifyEventContains(events []string, target string) bool {
+	for _, event := range events {
+		if event == target {
+			return true
+		}
+	}
+	return false
 }

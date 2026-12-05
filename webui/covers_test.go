@@ -18,7 +18,7 @@ func TestFetchBangumiCover(t *testing.T) {
 	}))
 	defer server.Close()
 	bangumiAPIBase = server.URL
-	info, err := fetchBangumiCover("486456")
+	info, err := fetchBangumiCover(bangumiAPIBase, "486456")
 	if err != nil {
 		t.Fatal(err)
 	}

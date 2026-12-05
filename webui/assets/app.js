@@ -111,7 +111,7 @@ function urlSubgroupName(rawUrl) {
   }
 }
 
-const DEFAULT_NOTIFY_EVENTS = ['run', 'added', 'completed', 'failed', 'idle', 'hourly', 'wash'];
+const DEFAULT_NOTIFY_EVENTS = ['run', 'added', 'completed', 'failed', 'backup', 'idle', 'hourly', 'wash'];
 const DEFAULT_TRIGGER_BODY = '{\n  "event": "${event}",\n  "title": "${title}",\n  "status": "${status}",\n  "text": ${text_json},\n  "timestamp": "${timestamp}"\n}';
 
 const DEFAULT_NOTIFY_TEMPLATE = `通知
@@ -4304,10 +4304,28 @@ async function loadLogsPage() {
   }
 }
 
+function translateLogMessage(message) {
+  let text = String(message || '');
+  text = text.replace(/^\[([^\]]+)\] episode ([\d.]+) already covered by earlier RSS, skip:\s*(.*)$/i, '[$1] 第 $2 集已被之前的 RSS 覆盖，跳过：$3');
+  text = text.replace(/^\[([^\]]+)\] has 0 new task\s*$/i, '[$1] 没有新任务');
+  text = text.replace(/^\[([^\]]+)\] disabled or completed, skipped\s*$/i, '[$1] 已禁用或已完成，跳过');
+  text = text.replace(/^\[([^\]]+)\] skipped (\d+) duplicate episode version\(s\)\s*$/i, '[$1] 跳过 $2 个重复版本');
+  text = text.replace(/^\[warning\] \[([^\]]+)\] has (\d+) empty task\s*$/i, '[warning] [$1] 有 $2 个空任务');
+  text = text.replace(/^\[([^\]]+)\] \[([^\]]+)\] add (\d+)\/(\d+) tasks\s*$/i, '[$1] [$2] 添加 $3/$4 个任务');
+  text = text.replace(/^\[error\] \[([^\]]+)\] add offline task:\s*(.*)$/i, '[error] [$1] 添加离线任务失败：$2');
+  text = text.replace(/^\[warning\] \[([^\]]+)\] offline task was not accepted:\s*(.*)$/i, '[warning] [$1] 离线任务未被接受：$2');
+  text = text.replace(/^\[warning\] add offline task failed \(attempt (\d+)\/(\d+)\):\s*(.*)$/i, '[warning] 添加离线任务失败（第 $1/$2 次）：$3');
+  text = text.replace(/^\[all\] finished (\d+) feed\(s\), added (\d+) task\(s\)\s*$/i, '[全部] 完成 $1 个订阅，新增 $2 个任务');
+  text = text.replace(/^Save magnet items error:\s*(.*)$/i, '保存磁力条目失败：$1');
+  text = text.replace(/^Add offline error:\s*(.*)$/i, '添加离线任务失败：$1');
+  text = text.replace(/^failed to save cookies to (.+?):\s*(.*)$/i, '保存 Cookies 到 $1 失败：$2');
+  return text;
+}
+
 function parseLogLine(line) {
   const match = String(line).match(/^(\d{4}[/-]\d{2}[/-]\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d+)?)\s+([\s\S]*)$/);
   const timestamp = match ? match[1] : '';
-  const message = match ? match[2] : String(line);
+  const message = translateLogMessage(match ? match[2] : String(line));
   const lower = message.toLowerCase();
   let level = 'info';
   if (/\[error\]|\berror\b|失败|错误/.test(lower)) level = 'error';
@@ -4484,7 +4502,7 @@ function renderSettingsSkeleton() {
         <div class="settings-stack">
           ${skeletonCard('cloud', '115 账号', '当前登录账号与连接状态', 3)}
           ${skeletonCard('server', '服务与访问', 'Web UI 监听地址、登录保护与代理', 4)}
-          ${skeletonCard('info', 'AI 助手', 'DeepSeek 兼容 API，用于查询和受控操作', 3)}
+          ${skeletonCard('info', 'AI 助手', 'OpenAI / DeepSeek 兼容 API，用于查询和受控操作', 3)}
           ${skeletonCard('database', '数据库与缓存', 'SQLite 历史库与 115 请求节流参数', 3)}
         </div>
       </div>

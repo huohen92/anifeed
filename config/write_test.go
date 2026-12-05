@@ -25,7 +25,7 @@ func sampleTOMLConfig() *TOMLConfig {
 			CooldownMinMs: 500,
 			CooldownMaxMs: 800,
 		},
-		Proxy: TOMLProxyConfig{HTTP: "http://127.0.0.1:7890"},
+		Proxy: TOMLProxyConfig{Enabled: boolPtr(true), Type: "http", HTTP: "http://127.0.0.1:7890"},
 		Subscription: TOMLSubscriptionConfig{
 			MikanHost:         "https://mikanani.me",
 			RSSTimeoutSeconds: 25,
@@ -133,7 +133,7 @@ func TestMarshalTOMLRoundTrip(t *testing.T) {
 	if got.P115 != want.P115 {
 		t.Errorf("P115 = %+v, want %+v", got.P115, want.P115)
 	}
-	if got.Proxy != want.Proxy {
+	if !reflect.DeepEqual(got.Proxy, want.Proxy) {
 		t.Errorf("Proxy = %+v, want %+v", got.Proxy, want.Proxy)
 	}
 	if got.Auth != want.Auth {

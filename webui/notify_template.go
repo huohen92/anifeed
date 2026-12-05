@@ -264,7 +264,7 @@ func (s *Server) resolveEpisodeTitle(cfg *config.Config, feed *config.RssConfig,
 		return "第" + formatEpisodeText(float64(episode)) + "集"
 	}
 	fallback := fmt.Sprintf("第%d集", episode)
-	if cfg == nil || feed == nil || cfg.TMDB.APIKey == "" {
+	if cfg == nil || feed == nil {
 		return fallback
 	}
 	key := fmt.Sprintf("%s:%d:%d", feed.Url, season, episode)
@@ -276,9 +276,9 @@ func (s *Server) resolveEpisodeTitle(cfg *config.Config, feed *config.RssConfig,
 	s.coverMu.Unlock()
 	title := ""
 	if id := bgmIDFromURL(feed.Url); id != "" {
-		title = fetchBgmEpisodeTitle(id, episode)
+		title = fetchBgmEpisodeTitle(s.bgmAPIBase(), id, episode)
 	}
-	if strings.TrimSpace(title) == "" && strings.TrimSpace(feed.TmdbID) != "" {
+	if strings.TrimSpace(title) == "" && strings.TrimSpace(feed.TmdbID) != "" && strings.TrimSpace(cfg.TMDB.APIKey) != "" {
 		values := url.Values{}
 		values.Set("api_key", cfg.TMDB.APIKey)
 		values.Set("language", "zh-CN")
@@ -302,9 +302,9 @@ func (s *Server) resolveEpisodeTitle(cfg *config.Config, feed *config.RssConfig,
 	return title
 }
 
-func fetchBgmEpisodeTitle(subjectID string, episode int) string {
+func fetchBgmEpisodeTitle(base, subjectID string, episode int) string {
 	client := request.NewIPv4Client(6 * time.Second)
-	raw := fmt.Sprintf("https://api.bgm.tv/v0/episodes?subject_id=%s&type=0&limit=100&offset=0", url.QueryEscape(subjectID))
+	raw := fmt.Sprintf("%s/v0/episodes?subject_id=%s&type=0&limit=100&offset=0", strings.TrimRight(base, "/"), url.QueryEscape(subjectID))
 	req, err := http.NewRequest(http.MethodGet, raw, nil)
 	if err != nil {
 		return ""

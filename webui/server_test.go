@@ -734,7 +734,7 @@ func TestNotifyAndAutoRuleFlagsRoundTrip(t *testing.T) {
 		t.Fatalf("PUT config status=%d body=%s", rec.Code, body)
 	}
 	resp = decodeConfig(t, body)
-	if !resp.Config.Notify.SkipNoChange || !resp.Config.Notify.HourlyEnabled || len(resp.Config.Notify.HourlyHours) != 2 || len(resp.Config.Notify.Events) != 2 || !resp.Config.Offline.AutoRules || !resp.Config.Lab.MultiSubgroup || !resp.Config.Lab.WashEnabled || len(resp.Config.Lab.PreferredSubgroups) != 1 {
+	if !resp.Config.Notify.SkipNoChange || !resp.Config.Notify.HourlyEnabled || len(resp.Config.Notify.HourlyHours) != 2 || len(resp.Config.Notify.Events) != 3 || !resp.Config.Offline.AutoRules || !resp.Config.Lab.MultiSubgroup || !resp.Config.Lab.WashEnabled || len(resp.Config.Lab.PreferredSubgroups) != 1 {
 		t.Fatalf("flags not persisted: notify=%+v offline=%+v", resp.Config.Notify, resp.Config.Offline)
 	}
 }

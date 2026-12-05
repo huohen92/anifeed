@@ -1,14 +1,17 @@
 package webui
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/huohen92/anifeed/config"
 	"github.com/huohen92/anifeed/p115"
+	"github.com/huohen92/anifeed/request"
 	"github.com/huohen92/anifeed/rsssite"
 )
 
@@ -37,8 +40,156 @@ func (s *Server) suggestOffset(cfg *config.Config, feed *config.RssConfig, rssUR
 	if err != nil {
 		return nil, err
 	}
-	if len(episodes) == 0 {
+	return s.suggestOffsetFromEpisodes(cfg, feed, rssURL, episodes)
+}
+
+// suggestOffsetBGM uses BGM air dates as an auxiliary timeline, then maps
+// every matched episode back to TMDB. TMDB remains the source of truth for
+// season, episode and the final offset.
+func (s *Server) suggestOffsetBGM(cfg *config.Config, feed *config.RssConfig, rssURL string) (*offsetSuggestion, error) {
+	if cfg == nil || feed == nil || strings.TrimSpace(feed.TmdbID) == "" || cfg.TMDB.APIKey == "" {
+		return nil, fmt.Errorf("缺少 TMDB ID 或 API Key")
+	}
+	id := bangumiIDFromValue(feed.BgmURL)
+	if id == "" {
+		id = bgmIDFromURL(feed.Url)
+	}
+	if id == "" {
+		return nil, fmt.Errorf("订阅没有 BGM ID")
+	}
+	bgmEpisodes, err := s.fetchBGMEpisodes(id)
+	if err != nil {
+		return nil, err
+	}
+	tmdb, err := s.tmdbEpisodes(cfg, feed.TmdbID)
+	if err != nil {
+		return nil, err
+	}
+	if len(tmdb) == 0 {
 		return nil, fmt.Errorf("TMDB 没有分集数据")
+	}
+	flat := append([]tmdbEpisode(nil), tmdb...)
+	sort.Slice(flat, func(i, j int) bool {
+		if flat[i].Season == flat[j].Season {
+			return flat[i].Episode < flat[j].Episode
+		}
+		return flat[i].Season < flat[j].Season
+	})
+	if suggestion, err := s.suggestOffsetByBGMEpisodes(cfg, feed, rssURL, bgmEpisodes, flat); err == nil {
+		return suggestion, nil
+	}
+	reference := make([]tmdbEpisode, 0, len(bgmEpisodes))
+	for _, bgm := range bgmEpisodes {
+		var match *tmdbEpisode
+		if bgm.Sort > 0 && bgm.Sort <= len(flat) {
+			candidate := flat[bgm.Sort-1]
+			if airDatesClose(candidate.AirDate, bgm.AirDate) {
+				match = &candidate
+			}
+		}
+		if match == nil {
+			for i := range flat {
+				if airDatesClose(flat[i].AirDate, bgm.AirDate) {
+					match = &flat[i]
+					break
+				}
+			}
+		}
+		if match == nil {
+			continue
+		}
+		reference = append(reference, tmdbEpisode{
+			Season: match.Season, Episode: match.Episode,
+			AirDate: bgm.AirDate, Name: match.Name,
+		})
+	}
+	if len(reference) == 0 {
+		return nil, fmt.Errorf("BGM 无法映射到 TMDB 分集")
+	}
+	return s.suggestOffsetFromEpisodes(cfg, feed, rssURL, reference)
+}
+
+// suggestOffsetByBGMEpisodes maps a BGM season-local episode to the matching
+// TMDB episode using BGM sort as the absolute series episode. This is useful
+// for groups that publish local season numbering with delayed duplicate
+// releases, where date matching alone produces inconsistent offsets.
+func (s *Server) suggestOffsetByBGMEpisodes(cfg *config.Config, feed *config.RssConfig, rssURL string, bgm []bgmEpisodeRef, tmdb []tmdbEpisode) (*offsetSuggestion, error) {
+	byEp := make(map[int]bgmEpisodeRef, len(bgm))
+	for _, item := range bgm {
+		if item.Ep > 0 {
+			byEp[item.Ep] = item
+		}
+	}
+	items := rsssite.GetMagnetItemList(&rsssite.RssConfig{
+		Url: rssURL, Source: config.NormalizeSource(feed.Source, rssURL),
+	})
+	counts := map[string]int{}
+	total := 0
+	for i := range items {
+		episode, err := p115.ExtractEpisode(items[i].Title)
+		if err != nil || episode <= 0 {
+			continue
+		}
+		ref, ok := byEp[int(episode)]
+		if !ok || ref.Sort <= 0 || ref.Sort > len(tmdb) {
+			continue
+		}
+		match := tmdb[ref.Sort-1]
+		key := fmt.Sprintf("%d|%d", match.Season, match.Episode-int(episode))
+		counts[key]++
+		total++
+	}
+	if total == 0 {
+		return nil, fmt.Errorf("BGM 集数无法映射")
+	}
+	type candidate struct {
+		key   string
+		count int
+	}
+	list := make([]candidate, 0, len(counts))
+	for key, count := range counts {
+		list = append(list, candidate{key: key, count: count})
+	}
+	sort.Slice(list, func(i, j int) bool { return list[i].count > list[j].count })
+	var season, offset int
+	if _, err := fmt.Sscanf(list[0].key, "%d|%d", &season, &offset); err != nil {
+		return nil, fmt.Errorf("偏移结果无效")
+	}
+	minSamples := cfg.Lab.AutoOffsetSamples
+	if minSamples <= 0 {
+		minSamples = 3
+	}
+	conf := float64(list[0].count) / float64(total)
+	if list[0].count < minSamples {
+		return nil, fmt.Errorf("有效匹配不足：%d/%d", list[0].count, minSamples)
+	}
+	if conf < 0.6 {
+		return nil, fmt.Errorf("匹配一致性不足：%.0f%%", conf*100)
+	}
+	return &offsetSuggestion{Season: season, Offset: offset, Samples: list[0].count, Total: total, Confidence: conf}, nil
+}
+
+func airDatesClose(a, b time.Time) bool {
+	if a.IsZero() || b.IsZero() {
+		return false
+	}
+	diff := a.Sub(b)
+	if diff < 0 {
+		diff = -diff
+	}
+	return diff <= 7*24*time.Hour
+}
+
+func (s *Server) suggestOffsetPreferred(cfg *config.Config, feed *config.RssConfig, rssURL string) (*offsetSuggestion, error) {
+	if suggestion, err := s.suggestOffsetBGM(cfg, feed, rssURL); err == nil {
+		return suggestion, nil
+	}
+	return s.suggestOffset(cfg, feed, rssURL)
+}
+
+func (s *Server) suggestOffsetFromEpisodes(cfg *config.Config, feed *config.RssConfig, rssURL string, episodes []tmdbEpisode) (*offsetSuggestion, error) {
+	if len(episodes) == 0 {
+		return nil, fmt.Errorf("参考数据没有分集信息")
 	}
 	items := rsssite.GetMagnetItemList(&rsssite.RssConfig{
 		Url: rssURL, Source: config.NormalizeSource(feed.Source, rssURL),
@@ -211,7 +362,10 @@ func (s *Server) handleOffsetSuggest(w http.ResponseWriter, r *http.Request) {
 	if targetURL == "" {
 		targetURL = feed.Url
 	}
-	suggestion, err := s.suggestByAniList(cfg, feed, targetURL)
+	suggestion, err := s.suggestOffsetBGM(cfg, feed, targetURL)
+	if err != nil {
+		suggestion, err = s.suggestByAniList(cfg, feed, targetURL)
+	}
 	if err != nil {
 		suggestion, err = s.suggestOffset(cfg, feed, targetURL)
 	}
@@ -231,4 +385,57 @@ func preferAniItems(items []rsssite.MagnetItem) []rsssite.MagnetItem {
 		}
 	}
 	return out
+}
+
+type bgmEpisodeRef struct {
+	Sort    int
+	Ep      int
+	AirDate time.Time
+}
+
+// fetchBGMEpisodes reads the BGM timeline used to assist TMDB matching.
+func (s *Server) fetchBGMEpisodes(subjectID string) ([]bgmEpisodeRef, error) {
+	base := s.bgmAPIBase()
+	if base == "" {
+		return nil, fmt.Errorf("BGM API 地址为空")
+	}
+	client := request.NewIPv4Client(10 * time.Second)
+	req, err := http.NewRequest(http.MethodGet, strings.TrimRight(base, "/")+fmt.Sprintf("/v0/episodes?subject_id=%s&type=0&limit=100&offset=0", url.QueryEscape(subjectID)), nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "AniFeed/1.0")
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("BGM 返回 HTTP %d", resp.StatusCode)
+	}
+	var payload struct {
+		Data []struct {
+			Ep      int    `json:"ep"`
+			Sort    int    `json:"sort"`
+			AirDate string `json:"airdate"`
+		} `json:"data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+		return nil, err
+	}
+	out := make([]bgmEpisodeRef, 0, len(payload.Data))
+	for _, item := range payload.Data {
+		if item.Ep <= 0 && item.Sort <= 0 {
+			continue
+		}
+		air, err := time.Parse("2006-01-02", strings.TrimSpace(item.AirDate))
+		if err != nil || air.IsZero() {
+			continue
+		}
+		out = append(out, bgmEpisodeRef{Sort: item.Sort, Ep: item.Ep, AirDate: air})
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("BGM 没有有效分集数据")
+	}
+	return out, nil
 }

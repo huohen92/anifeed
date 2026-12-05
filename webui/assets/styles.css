@@ -1141,15 +1141,15 @@ table.table { width: 100%; border-collapse: collapse; }
 .log-filter-bar .select { width: auto; min-width: 130px; flex: none; background: #111c33; border-color: #334155; color: #cbd5e1; height: 30px; font-size: 11px; }
 .log-filter-bar .search-box { flex: 1; min-width: 160px; }
 .log-filter-bar .search-box .input { background: #111c33; border-color: #334155; color: #e2e8f0; height: 30px; font-size: 11.5px; }
-.log-list { max-height: 560px; overflow: auto; padding: 4px 0; font-family: var(--mono); font-size: 11.5px; }
-.log-row { display: grid; grid-template-columns: 62px 42px minmax(0, 1fr); gap: 8px; padding: 5px 14px; border-bottom: 1px solid rgba(51,65,85,.35); align-items: baseline; }
+.log-list { max-height: 560px; overflow: auto; padding: 4px 0; font-family: var(--mono); font-size: 12px; }
+.log-row { display: grid; grid-template-columns: 64px 44px minmax(0, 1fr); gap: 10px; padding: 8px 14px; border-bottom: 1px solid rgba(51,65,85,.35); align-items: start; }
 .log-row:hover { background: rgba(51,65,85,.25); }
 .log-time { color: #64748b; font-size: 10px; white-space: nowrap; }
-.log-level { font-size: 9.5px; font-weight: 600; color: #7dd3fc; }
+.log-level { display: inline-flex; align-items: center; justify-content: center; height: 18px; padding: 0 5px; border-radius: 5px; background: rgba(56,189,248,.12); font-size: 9.5px; font-weight: 600; color: #7dd3fc; white-space: nowrap; }
 .log-row.error .log-level { color: #fca5a5; }
 .log-row.warn .log-level { color: #fcd34d; }
 .log-row.ok .log-level { color: #6ee7b7; }
-.log-msg { color: #cbd5e1; word-break: break-word; line-height: 1.55; }
+.log-msg { color: #cbd5e1; word-break: break-word; line-height: 1.7; letter-spacing: .01em; }
 .log-row.error .log-msg { color: #fecaca; }
 .log-row.warn .log-msg { color: #fde68a; }
 .log-empty { padding: 30px; text-align: center; color: #64748b; }
@@ -1158,7 +1158,8 @@ table.table { width: 100%; border-collapse: collapse; }
   .log-filter-bar { gap: 6px; }
   .log-filter-bar .search-box { flex: 1 1 100%; }
   .log-list { max-height: calc(100dvh - 280px); }
-  .log-row { grid-template-columns: 54px 38px minmax(0, 1fr); padding: 6px 10px; }
+  .log-row { grid-template-columns: 48px 40px minmax(0, 1fr); gap: 7px; padding: 7px 10px; }
+  .log-level { height: 17px; padding: 0 3px; font-size: 9px; }
 }
 
 /* ---------- Mobile dashboard recent tasks ---------- */

@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"net/url"
 	"os"
 	"strings"
 )
@@ -92,6 +93,7 @@ type Config struct {
 	Offline      OfflineConfig
 	Rename       RenameConfig
 	TMDB         TMDBConfig
+	BGM          BGMConfig
 	Auto         AutoConfig
 	Notify       NotifyConfig
 	AI           AIConfig
@@ -99,6 +101,11 @@ type Config struct {
 	Downloaders  DownloadersConfig
 	RSS          map[string][]RssConfig // Keyed by site host
 	Sites        map[string]SiteConfig  // Keyed by site host
+}
+
+// BGMConfig holds Bangumi API settings.
+type BGMConfig struct {
+	API string
 }
 
 // DownloaderConfig describes one offline downloader.
@@ -173,7 +180,40 @@ type P115Config struct {
 
 // ProxyConfig represents proxy configuration
 type ProxyConfig struct {
-	HTTP string
+	Enabled  bool
+	Type     string
+	HTTP     string
+	Username string
+	Password string
+}
+
+// URL returns the effective proxy URL, including credentials, when enabled.
+func (p ProxyConfig) URL() string {
+	if !p.Enabled {
+		return ""
+	}
+	raw := strings.TrimSpace(p.HTTP)
+	if raw == "" {
+		return ""
+	}
+	scheme := strings.ToLower(strings.TrimSpace(p.Type))
+	if scheme == "" {
+		scheme = "http"
+	}
+	if !strings.Contains(raw, "://") {
+		raw = scheme + "://" + raw
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	if u.Scheme == "" {
+		u.Scheme = scheme
+	}
+	if p.Username != "" {
+		u.User = url.UserPassword(p.Username, p.Password)
+	}
+	return u.String()
 }
 
 // ConfigSource tracks the source of loaded configuration for cookie save operations
@@ -242,6 +282,7 @@ func Resolve(cli CLIParams, toml *TOMLConfig, tomlPath string, legacy *LegacyCon
 		Offline:      DefaultOfflineConfig(),
 		Rename:       DefaultRenameConfig(),
 		TMDB:         DefaultTMDBConfig(),
+		BGM:          DefaultBGMConfig(),
 		Auto:         DefaultAutoConfig(),
 		Notify:       DefaultNotifyConfig(),
 	}
@@ -353,11 +394,28 @@ func Resolve(cli CLIParams, toml *TOMLConfig, tomlPath string, legacy *LegacyCon
 		cfg.Sites = legacy.Sites
 	}
 
-	// Proxy priority: TOML [proxy].http > default "http://127.0.0.1:10809"
-	if toml != nil && toml.Proxy.HTTP != "" {
-		cfg.Proxy.HTTP = toml.Proxy.HTTP
-	} else {
-		cfg.Proxy.HTTP = "http://127.0.0.1:10809" // Default
+	// Proxy defaults; existing configs without [proxy].enabled keep proxy on.
+	cfg.Proxy = ProxyConfig{Enabled: true, Type: "http", HTTP: "http://127.0.0.1:10809"}
+	if toml != nil {
+		if toml.Proxy.Enabled != nil {
+			cfg.Proxy.Enabled = *toml.Proxy.Enabled
+		}
+		if strings.TrimSpace(toml.Proxy.Type) != "" {
+			cfg.Proxy.Type = strings.ToLower(strings.TrimSpace(toml.Proxy.Type))
+		}
+		if strings.TrimSpace(toml.Proxy.HTTP) != "" {
+			cfg.Proxy.HTTP = toml.Proxy.HTTP
+		}
+		cfg.Proxy.Username = toml.Proxy.Username
+		cfg.Proxy.Password = toml.Proxy.Password
+	}
+	if u, err := url.Parse(strings.TrimSpace(cfg.Proxy.HTTP)); err == nil {
+		switch strings.ToLower(u.Scheme) {
+		case "socks5":
+			cfg.Proxy.Type = "socks5"
+		case "http", "https":
+			cfg.Proxy.Type = "http"
+		}
 	}
 
 	if toml != nil {
@@ -453,6 +511,9 @@ func Resolve(cli CLIParams, toml *TOMLConfig, tomlPath string, legacy *LegacyCon
 		}
 		cfg.Rename.Offset = toml.Rename.Offset
 		// [tmdb]
+		if strings.TrimSpace(toml.BGM.API) != "" {
+			cfg.BGM.API = strings.TrimSpace(toml.BGM.API)
+		}
 		cfg.TMDB.API = toml.TMDB.API
 		if cfg.TMDB.API == "" {
 			cfg.TMDB.API = "https://api.themoviedb.org"
@@ -478,6 +539,9 @@ func Resolve(cli CLIParams, toml *TOMLConfig, tomlPath string, legacy *LegacyCon
 			cfg.Notify.Content = append([]string(nil), toml.Notify.Content...)
 		}
 		cfg.Notify.Events = normalizeNotifyEvents(toml.Notify.Events)
+		if len(cfg.Notify.Events) > 0 && !notifyEventContains(cfg.Notify.Events, "backup") {
+			cfg.Notify.Events = append(cfg.Notify.Events, "backup")
+		}
 		if toml.Notify.OnSuccess != nil {
 			cfg.Notify.OnSuccess = *toml.Notify.OnSuccess
 		}
@@ -515,6 +579,9 @@ func Resolve(cli CLIParams, toml *TOMLConfig, tomlPath string, legacy *LegacyCon
 		}
 		if cfg.Notify.Trigger.TimeoutSeconds <= 0 {
 			cfg.Notify.Trigger.TimeoutSeconds = 10
+		}
+		if len(cfg.Notify.Trigger.Events) > 0 && !notifyEventContains(cfg.Notify.Trigger.Events, "backup") {
+			cfg.Notify.Trigger.Events = append(cfg.Notify.Trigger.Events, "backup")
 		}
 		if len(cfg.Notify.Trigger.Events) == 0 {
 			cfg.Notify.Trigger.Events = DefaultNotifyEvents()

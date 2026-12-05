@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	urlPkg "net/url"
+	"strings"
 	"sync"
 	"time"
 
@@ -70,7 +71,7 @@ func ReloadConfig() error {
 
 	siteConfigMu.Lock()
 	ReqSiteConfig = sites
-	proxyURL = cfg.Proxy.HTTP
+	proxyURL = cfg.Proxy.URL()
 	siteConfigMu.Unlock()
 	SetTimeout(cfg.Subscription.RSSTimeoutSeconds)
 	return nil
@@ -96,7 +97,7 @@ func getProxyURL() string {
 		// Fallback to default on error
 		return "http://127.0.0.1:10809"
 	}
-	return cfg.Proxy.HTTP
+	return cfg.Proxy.URL()
 }
 
 type SiteConfig struct {
@@ -161,10 +162,12 @@ func getClientByReq(req *http.Request) *http.Client {
 	var p func(*http.Request) (*urlPkg.URL, error)
 	if hasConfig && curConfig.HttpsAgent != "" {
 		u, _ := http.ProxyFromEnvironment(req)
-		if u == nil {
-			proxyURLParsed, _ := urlPkg.Parse(proxy)
-			p = http.ProxyURL(proxyURLParsed)
-		} else {
+		if u == nil && strings.TrimSpace(proxy) != "" {
+			proxyURLParsed, err := urlPkg.Parse(proxy)
+			if err == nil && proxyURLParsed != nil {
+				p = http.ProxyURL(proxyURLParsed)
+			}
+		} else if u != nil {
 			p = http.ProxyFromEnvironment
 		}
 	}

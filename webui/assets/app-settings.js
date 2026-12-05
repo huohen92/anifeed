@@ -122,6 +122,7 @@ function initSettingsSections() {
     '自动运行': 'download',
     '重命名': 'organize',
     'TMDB': 'organize',
+    'Bangumi': 'organize',
     '洗版': 'organize',
     '多字幕组': 'subgroups',
     '喜好字幕组': 'subgroups',
@@ -153,13 +154,14 @@ function initSettingsSections() {
     '洗版': ['高级整理设置', '洗版、清理和迁移规则'],
     '通知': ['通知与推送', '推送渠道、事件开关和消息模板'],
     '触发 Webhook': ['触发 Webhook', '通知事件触发外部 API'],
+    'Bangumi': ['Bangumi 数据源', '自定义 BGM API 地址'],
     '多字幕组': ['实验功能', '多字幕组与多 RSS 共存'],
     '自动备用字幕组': ['高级备用 RSS 设置', '失败触发、自动偏移和跳过策略'],
     '喜好字幕组': ['字幕组偏好', '自动备用和优先选择使用的字幕组顺序'],
     '字幕组匹配模板': ['模板维护', '维护字幕组预设和临时规则'],
     '自动应用最佳规则': ['自动规则优先级', '语言、字幕、容器和分辨率的自动选择顺序'],
     '字幕组别名': ['别名映射', '主名称与别名的自动映射'],
-    'AI 助手': ['AI 设置', 'DeepSeek 接口、权限与密钥'],
+    'AI 助手': ['AI 设置', 'OpenAI 兼容接口、权限与密钥'],
   };
   cards.forEach(card => {
     const title = (card.querySelector('.section-title h3') || {}).textContent || '';
@@ -746,7 +748,36 @@ function renderSettingsPage() {
               <label class="field span-2"><span>Web UI 登录保护</span><span class="check" style="height:36px"><span class="switch"><input type="checkbox" id="set-auth-enabled" ${cfg.server.auth_enabled ? 'checked' : ''}><span></span></span><span>启用后打开 Web UI 需要账号和密码</span></span></label>
               <label class="field"><span>登录账号</span><input class="input" id="set-auth-username" value="${esc(cfg.server.auth_username || '')}" placeholder="例如 admin" autocomplete="username"></label>
               <label class="field"><span>登录密码</span><input class="input" id="set-auth-password" type="password" placeholder="${cfg.server.auth_enabled ? '留空表示不修改' : '默认 admin'}" autocomplete="new-password"><span class="hint">默认账号和密码都是 admin；修改后下次打开页面需要重新登录。</span></label>
-              <label class="field span-2"><span>网络代理</span><input class="input mono" id="set-proxy" value="${esc(cfg.proxy.http)}" placeholder="http://127.0.0.1:10809"><span class="hint">启用站点代理时使用的 HTTP 代理地址。</span></label>
+              <label class="field span-2"><span>启用网络代理</span><span class="check" style="height:36px"><span class="switch"><input type="checkbox" id="set-proxy-enabled" ${cfg.proxy.enabled !== false ? 'checked' : ''}><span></span></span><span>关闭后站点代理和代理测试都不会使用这个代理</span></span></label>
+              <label class="field"><span>代理类型</span><select class="select" id="set-proxy-type"><option value="http" ${((cfg.proxy.type || 'http') === 'http') ? 'selected' : ''}>HTTP</option><option value="socks5" ${(cfg.proxy.type === 'socks5') ? 'selected' : ''}>SOCKS5</option></select><span class="hint">支持 HTTP 和 SOCKS5。</span></label>
+              <label class="field"><span>代理地址</span><input class="input mono" id="set-proxy" value="${esc(cfg.proxy.http)}" placeholder="http://127.0.0.1:10809"><span class="hint">可填完整地址或 host:port；需要认证时填写下方用户名密码。</span></label>
+              <label class="field"><span>代理用户名</span><input class="input" id="set-proxy-user" value="${esc(cfg.proxy.username || '')}" placeholder="可选" autocomplete="username"></label>
+              <label class="field"><span>代理密码</span><input class="input" id="set-proxy-pass" type="password" value="${esc(cfg.proxy.password || '')}" placeholder="可选" autocomplete="current-password"></label>
+              <div class="field span-2">
+                <span>代理测试</span>
+                <div class="form-grid">
+                  <label class="field"><span>预设地址</span><select class="select" id="proxy-test-preset">
+                    <option value="https://mikanani.me">蜜柑计划</option>
+                    <option value="https://mikanime.tv">蜜柑镜像</option>
+                    <option value="https://nyaa.si">Nyaa</option>
+                    <option value="https://acg.rip">ACG.RIP</option>
+                    <option value="https://anibt.net" selected>AniBT</option>
+                    <option value="https://bgm.tv">Bangumi</option>
+                    <option value="https://api.bgm.tv">BGM API</option>
+                    <option value="https://github.com">GitHub</option>
+                    <option value="https://www.google.com">Google</option>
+                  </select></label>
+                  <label class="field"><span>测试地址</span><input class="input mono" id="proxy-test-url" value="https://anibt.net" placeholder="https://anibt.net"></label>
+                </div>
+                <div class="field-row">
+                  <select class="select" id="proxy-test-mode" style="width:auto"><option value="proxy">通过代理</option><option value="direct">直连</option></select>
+                  <button class="btn btn-sm" type="button" id="proxy-test-run">${icon('refresh')}测试延迟</button>
+                </div>
+                <div class="proxy-test-result hidden" id="proxy-test-result">
+                  <div class="proxy-test-main"><span class="proxy-test-icon" id="proxy-test-icon">${icon('refresh')}</span><div><strong id="proxy-test-title">等待测试</strong><small id="proxy-test-url-text"></small><small class="proxy-test-error" id="proxy-test-error"></small></div></div>
+                  <div class="proxy-test-metrics"><span class="badge" id="proxy-test-status">无状态</span><span class="badge" id="proxy-test-latency">-- ms</span></div>
+                </div>
+              </div>
               <div class="field span-2"><button class="btn btn-sm" type="button" id="auth-logout">${icon('logout')}退出当前 Web UI 登录</button></div>
             </div>
             ${restartHint}
@@ -755,15 +786,16 @@ function renderSettingsPage() {
       </section>
 
       <section class="card">
-        <div class="section-title"><span class="ico">${icon('info')}</span><div><h3>AI 助手</h3><p>DeepSeek 兼容 API，用于查询和受控操作</p></div><span style="margin-left:auto" class="badge ${(cfg.ai || {}).enabled ? 'badge-success' : ''}">${(cfg.ai || {}).enabled ? '已开启' : '未开启'}</span></div>
+        <div class="section-title"><span class="ico">${icon('info')}</span><div><h3>AI 助手</h3><p>OpenAI / DeepSeek 兼容 API，用于查询和受控操作</p></div><span style="margin-left:auto" class="badge ${(cfg.ai || {}).enabled ? 'badge-success' : ''}">${(cfg.ai || {}).enabled ? '已开启' : '未开启'}</span></div>
         <div class="section-body">
           <label class="field"><span>启用 AI 助手</span><span class="check" style="height:36px"><span class="switch"><input type="checkbox" id="set-ai-enabled" ${(cfg.ai || {}).enabled ? 'checked' : ''}><span></span></span><span>启用后可在「AI 助手」页面查询；修改/删除操作需要二次确认</span></span></label>
           <div class="form-grid">
-            <label class="field"><span>模板</span><select class="select" id="set-ai-provider"><option value="deepseek" selected>DeepSeek</option></select><span class="hint">当前支持 DeepSeek 兼容 Chat Completions API。</span></label>
+            <label class="field"><span>模板</span><select class="select" id="set-ai-provider"><option value="deepseek" ${(((cfg.ai || {}).provider || 'deepseek') === 'deepseek') ? 'selected' : ''}>DeepSeek</option><option value="openai" ${((cfg.ai || {}).provider === 'openai') ? 'selected' : ''}>OpenAI</option><option value="custom" ${((cfg.ai || {}).provider === 'custom') ? 'selected' : ''}>自定义 OpenAI 兼容</option></select><span class="hint" id="set-ai-provider-hint">DeepSeek 官方或 OpenAI 兼容 Chat Completions API。</span></label>
             <label class="field"><span>权限</span><select class="select" id="set-ai-permission"><option value="readonly" ${(cfg.ai || {}).permission !== 'full' ? 'selected' : ''}>部分权限（只读）</option><option value="full" ${(cfg.ai || {}).permission === 'full' ? 'selected' : ''}>完整权限（操作需二次确认）</option></select></label>
-            <label class="field span-2"><span>API 地址</span><input class="input mono" id="set-ai-base" value="${esc((cfg.ai || {}).base_url || 'https://api.deepseek.com')}" placeholder="https://api.deepseek.com"></label>
-            <label class="field"><span>模型</span><input class="input mono" id="set-ai-model" value="${esc((cfg.ai || {}).model || 'deepseek-chat')}" placeholder="deepseek-chat"></label>
+            <label class="field span-2"><span>API 地址</span><input class="input mono" id="set-ai-base" value="${esc((cfg.ai || {}).base_url || 'https://api.deepseek.com')}" placeholder="https://api.deepseek.com 或 https://api.openai.com/v1"></label>
+            <label class="field span-2"><span>模型</span><div class="field-row"><input class="input mono" id="set-ai-model" list="ai-model-options" value="${esc((cfg.ai || {}).model || 'deepseek-chat')}" placeholder="deepseek-chat / gpt-4o-mini"><button class="btn btn-sm" type="button" id="ai-fetch-models">获取模型</button></div><select class="select hidden" id="ai-model-select" style="margin-top:6px"><option value="">获取后选择模型</option></select><datalist id="ai-model-options"></datalist><span class="hint">点击「获取模型」后，可从下拉框选择要使用的模型。</span></label>
             <label class="field"><span>API Key</span><input class="input" id="set-ai-key" type="password" value="${esc((cfg.ai || {}).api_key || '')}" placeholder="sk-..."></label>
+            <div class="field"><span>连接测试</span><div class="field-row"><button class="btn btn-sm" type="button" id="ai-test">${icon('bell')}测试连接</button><span class="hint" id="ai-test-result">使用当前填写的地址、模型和 Key</span></div></div>
           </div>
           <div class="notice">${icon('info')}<span>AI 不会直接删除或修改订阅；完整权限下也必须经过页面二次确认。</span></div>
         </div>
@@ -886,6 +918,15 @@ function renderSettingsPage() {
       </section>
 
       <section class="card">
+        <div class="section-title"><span class="ico">${icon('link')}</span><div><h3>Bangumi</h3><p>自定义 Bangumi API，用于海报和剧集信息</p></div></div>
+        <div class="section-body">
+          <div class="form-grid">
+            <label class="field span-2"><span>BGM API</span><input class="input mono" id="set-bgm-api" value="${esc((cfg.bgm || {}).api || 'https://api.bgm.tv')}" placeholder="https://api.bgm.tv"><span class="hint">留空使用默认 <code>https://api.bgm.tv</code>；可填入兼容 Bangumi v0 API 的自定义地址。</span></label>
+          </div>
+          <div class="notice">${icon('info')}<span>用于订阅海报、BGM 评分和剧集标题查询；只修改 API 地址，不会改变订阅里保存的 BGM 链接。</span></div>
+        </div>
+      </section>
+      <section class="card">
         <div class="section-title"><span class="ico">${icon('clock')}</span><div><h3>自动运行</h3><p>定时检查启用中的订阅并提交新条目</p></div><span style="margin-left:auto" class="badge ${(cfg.auto || {}).enabled ? 'badge-success' : ''}">${(cfg.auto || {}).enabled ? '已开启' : '未开启'}</span></div>
         <div class="section-body">
           <label class="field"><span>启用自动运行</span><span class="check" style="height:36px"><span class="switch"><input type="checkbox" id="set-auto-enabled" ${(cfg.auto || {}).enabled ? 'checked' : ''}><span></span></span><span>按间隔运行所有启用的订阅</span></span></label>
@@ -917,7 +958,7 @@ function renderSettingsPage() {
             </div></div><span class="hint">通知以纯文本发送；企业微信使用 text 消息，通用 Webhook 使用 text/plain。</span></label>
           </div>
           <label class="field span-2"><span>推送事件</span><div class="ms" data-ms="events"><button type="button" class="ms-trigger" id="ms-events-trigger"><span class="ms-label" id="ms-events-label">选择事件</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 10l5 5 5-5"/></svg></button><div class="ms-menu" id="ms-events-menu">
-            ${[['run','运行汇总'],['added','添加至云下载'],['completed','下载完成'],['failed','下载失败'],['idle','摸鱼提醒'],['hourly','整点更新'],['wash','洗版完成']].map(([key,label]) => `<label class="check-inline"><input type="checkbox" class="notify-event" data-event="${key}" ${notifyEvents.includes(key) ? 'checked' : ''}>${label}</label>`).join('')}
+            ${[['run','运行汇总'],['added','添加至云下载'],['completed','下载完成'],['failed','下载失败'],['backup','自动添加备用RSS'],['idle','摸鱼提醒'],['hourly','整点更新'],['wash','洗版完成']].map(([key,label]) => `<label class="check-inline"><input type="checkbox" class="notify-event" data-event="${key}" ${notifyEvents.includes(key) ? 'checked' : ''}>${label}</label>`).join('')}
           </div></div><span class="hint">单独控制每种事件是否推送；关闭后该事件不会发送。</span></label>
           <div class="form-grid">
             <label class="field span-2"><span>摸鱼提醒</span><span class="check" style="height:36px"><span class="switch"><input type="checkbox" id="notify-idle-enabled" ${(cfg.notify || {}).idle_enabled ? 'checked' : ''}><span></span></span><span>订阅超过指定天数没有更新时发送提醒</span></span></label>
@@ -952,7 +993,7 @@ function renderSettingsPage() {
           <label class="field span-2"><span>请求头</span><textarea class="textarea mono" id="trigger-webhook-headers" rows="3" placeholder="Authorization: Bearer TOKEN&#10;X-Webhook-Source: AniFeed">${esc((((cfg.notify || {}).trigger) || {}).headers || '')}</textarea><span class="hint">每行一个，格式 <code>名称: 值</code>；也可使用下方变量。</span></label>
           <label class="field span-2"><span>请求体模板</span><textarea class="textarea mono" id="trigger-webhook-body" rows="7" spellcheck="false">${esc((((cfg.notify || {}).trigger) || {}).body || DEFAULT_TRIGGER_BODY)}</textarea><span class="hint">变量：<code>${'${event}'}</code> <code>${'${title}'}</code> <code>${'${status}'}</code> <code>${'${text}'}</code> <code>${'${text_json}'}</code> <code>${'${timestamp}'}</code> <code>${'${payload}'}</code>；<code>text_json</code> 已转义，适合直接放入 JSON。</span></label>
           <label class="field span-2"><span>触发事件</span><div class="ms" data-ms="trigger-events"><button type="button" class="ms-trigger" id="ms-trigger-events-trigger"><span class="ms-label" id="ms-trigger-events-label">选择事件</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 10l5 5 5-5"/></svg></button><div class="ms-menu" id="ms-trigger-events-menu">
-            ${[['run','运行汇总'],['added','添加至云下载'],['completed','下载完成'],['failed','下载失败'],['idle','摸鱼提醒'],['hourly','整点更新'],['wash','洗版完成']].map(([key,label]) => `<label class="check-inline"><input type="checkbox" class="trigger-event" data-event="${key}" ${((((cfg.notify || {}).trigger) || {}).events || DEFAULT_NOTIFY_EVENTS).includes(key) ? 'checked' : ''}>${label}</label>`).join('')}
+            ${[['run','运行汇总'],['added','添加至云下载'],['completed','下载完成'],['failed','下载失败'],['backup','自动添加备用RSS'],['idle','摸鱼提醒'],['hourly','整点更新'],['wash','洗版完成']].map(([key,label]) => `<label class="check-inline"><input type="checkbox" class="trigger-event" data-event="${key}" ${((((cfg.notify || {}).trigger) || {}).events || DEFAULT_NOTIFY_EVENTS).includes(key) ? 'checked' : ''}>${label}</label>`).join('')}
           </div></div></label>
           <div class="field-row"><button class="btn btn-sm" id="trigger-webhook-test">${icon('bell')}发送触发测试</button><span class="hint">保存后发送；测试会真实请求目标地址。</span></div>
         </div>
@@ -1594,7 +1635,12 @@ function collectSettings() {
   cfg.p115.chunk_size = Number($('#set-chunk-size').value || 0);
   cfg.p115.cooldown_min_ms = Number($('#set-cooldown-min').value || 0);
   cfg.p115.cooldown_max_ms = Number($('#set-cooldown-max').value || 0);
-  cfg.proxy.http = $('#set-proxy').value.trim();
+  let proxyType = $('#set-proxy-type').value || 'http';
+  let proxyHTTP = $('#set-proxy').value.trim();
+  const proxyMatch = proxyHTTP.match(/^([a-z][a-z0-9+.-]*):\/\//i);
+  if (proxyMatch) proxyType = proxyMatch[1].toLowerCase() === 'socks5' ? 'socks5' : 'http';
+  else if (proxyHTTP) proxyHTTP = proxyType + '://' + proxyHTTP;
+  cfg.proxy = { enabled: $('#set-proxy-enabled').checked, type: proxyType, http: proxyHTTP, username: $('#set-proxy-user').value.trim(), password: $('#set-proxy-pass').value };
   cfg.subscription = {
     mikan_host: $('#set-mikan-host').value.trim(),
     rss_timeout_seconds: Number($('#set-rss-timeout').value || 20),
@@ -1660,6 +1706,7 @@ function collectSettings() {
     api_key: $('#set-tmdb-api-key').value.trim(),
     image: $('#set-tmdb-image').value.trim(),
   };
+  cfg.bgm = { api: $('#set-bgm-api').value.trim() };
   cfg.auto = {
     enabled: $('#set-auto-enabled').checked,
     interval_minutes: Number($('#set-auto-interval').value || 30),
@@ -1832,3 +1879,177 @@ async function saveRawConfig(event) {
 
 window.AniFeedSettings = { loadPage: loadSettingsPage };
 })();
+
+
+/* AI provider helpers and test buttons */
+document.addEventListener('change', function (event) {
+  if (event.target && event.target.id === 'ai-model-select') {
+    const input = document.getElementById('set-ai-model');
+    if (input && event.target.value) input.value = event.target.value;
+    return;
+  }
+  if (event.target && event.target.id === 'set-ai-provider') {
+    const provider = event.target.value;
+    const base = document.getElementById('set-ai-base');
+    const model = document.getElementById('set-ai-model');
+    const hint = document.getElementById('set-ai-provider-hint');
+    const select = document.getElementById('ai-model-select');
+    if (select) { select.innerHTML = '<option value="">选择模型</option>'; select.classList.add('hidden'); }
+    if (base && model) {
+      if (provider === 'deepseek') { base.value = 'https://api.deepseek.com'; model.value = 'deepseek-chat'; }
+      else if (provider === 'openai') { base.value = 'https://api.openai.com/v1'; model.value = 'gpt-4o-mini'; }
+      else if (hint) { hint.textContent = '填写兼容 OpenAI Chat Completions 的地址和模型。'; }
+    }
+  }
+});
+
+
+function proxyFormURL() {
+  const enabled = document.getElementById('set-proxy-enabled');
+  if (enabled && !enabled.checked) return '';
+  const type = (document.getElementById('set-proxy-type') || {}).value || 'http';
+  let raw = ((document.getElementById('set-proxy') || {}).value || '').trim();
+  if (!raw) return '';
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(raw)) raw = type + '://' + raw;
+  try {
+    const u = new URL(raw);
+    if (type === 'socks5' || type === 'http') u.protocol = type + ':';
+    const user = (document.getElementById('set-proxy-user') || {}).value?.trim() || '';
+    const pass = (document.getElementById('set-proxy-pass') || {}).value || '';
+    if (user && !u.username) { u.username = user; u.password = pass; }
+    return u.toString();
+  } catch (e) {
+    return raw;
+  }
+}
+
+function showProxyTestResult(data, mode, target) {
+  const box = document.getElementById('proxy-test-result');
+  if (!box) return;
+  const ok = !!data.ok;
+  box.classList.remove('hidden');
+  box.classList.toggle('is-error', !ok);
+  const title = document.getElementById('proxy-test-title');
+  const url = document.getElementById('proxy-test-url-text');
+  const status = document.getElementById('proxy-test-status');
+  const latency = document.getElementById('proxy-test-latency');
+  const iconEl = document.getElementById('proxy-test-icon');
+  if (title) title.textContent = (mode === 'direct' ? '直连' : '代理') + (ok ? '成功' : '失败');
+  if (url) url.textContent = target;
+  if (status) status.textContent = data.status ? 'HTTP ' + data.status : '无状态';
+  if (latency) latency.textContent = (Number.isFinite(Number(data.latency_ms)) ? Number(data.latency_ms) : '--') + ' ms';
+  const errorEl = document.getElementById('proxy-test-error');
+  if (errorEl) {
+    const rawError = data.error || '';
+    let friendly = rawError;
+    if (/no acceptable authentication methods/i.test(rawError)) friendly = '代理要求用户名/密码认证';
+    else if (/connection reset by peer/i.test(rawError)) friendly = '代理重置了连接：请检查认证或目标是否被允许';
+    else if (/deadline exceeded|timeout/i.test(rawError)) friendly = '代理连接超时';
+    errorEl.textContent = friendly && friendly !== rawError ? friendly + '（' + rawError + '）' : friendly;
+  }
+  if (iconEl) iconEl.innerHTML = icon(ok ? 'check' : 'alert');
+  const titleEl = document.getElementById('proxy-test-title');
+  if (titleEl && data.error) titleEl.title = data.error;
+}
+
+function aiProbePayload() {
+  return {
+    base_url: (document.getElementById('set-ai-base') || {}).value?.trim() || '',
+    api_key: (document.getElementById('set-ai-key') || {}).value?.trim() || '',
+    model: (document.getElementById('set-ai-model') || {}).value?.trim() || '',
+  };
+}
+document.addEventListener('click', async function (event) {
+  const fetchBtn = event.target.closest('#ai-fetch-models');
+  if (fetchBtn) {
+    const list = document.getElementById('ai-model-options');
+    const select = document.getElementById('ai-model-select');
+    setLoading(fetchBtn, true, '获取中');
+    try {
+      const data = await api('/api/ai/models', { method: 'POST', body: aiProbePayload() });
+      const models = data.models || [];
+      if (list) list.innerHTML = models.map(id => '<option value="' + esc(id) + '"></option>').join('');
+      const current = document.getElementById('set-ai-model');
+      if (select) {
+        select.innerHTML = '<option value="">选择模型</option>' + models.map(id => '<option value="' + esc(id) + '">' + esc(id) + '</option>').join('');
+        select.value = current && models.includes(current.value) ? current.value : '';
+        select.classList.toggle('hidden', models.length === 0);
+      }
+      toast('已获取 ' + models.length + ' 个模型，可在下方选择', 'success');
+    } catch (err) { toast(err.message, 'error', 6000); }
+    finally { setLoading(fetchBtn, false); }
+    return;
+  }
+  const testBtn = event.target.closest('#ai-test');
+  if (testBtn) {
+    const result = document.getElementById('ai-test-result');
+    setLoading(testBtn, true, '测试中');
+    if (result) result.textContent = '正在连接…';
+    try {
+      const data = await api('/api/ai/test', { method: 'POST', body: aiProbePayload() });
+      if (result) result.textContent = '连接成功 · ' + data.latency_ms + ' ms · ' + (data.model || '');
+      toast('AI 连接成功，延迟 ' + data.latency_ms + ' ms', 'success');
+    } catch (err) {
+      if (result) result.textContent = '连接失败：' + err.message;
+      toast(err.message, 'error', 6500);
+    } finally { setLoading(testBtn, false); }
+  }
+});
+
+
+/* Proxy latency test */
+document.addEventListener('change', function (event) {
+  if (event.target && event.target.id === 'set-proxy-type') {
+    const input = document.getElementById('set-proxy');
+    if (input && input.value.trim()) {
+      input.value = input.value.trim().replace(/^[a-z][a-z0-9+.-]*:\/\//i, event.target.value + '://');
+    }
+  }
+  if (event.target && event.target.id === 'set-proxy') {
+    const match = String(event.target.value || '').trim().match(/^([a-z][a-z0-9+.-]*):\/\//i);
+    const type = document.getElementById('set-proxy-type');
+    if (match && type) {
+      const scheme = match[1].toLowerCase();
+      if (scheme === 'socks5' || scheme === 'http' || scheme === 'https') type.value = scheme === 'socks5' ? 'socks5' : 'http';
+    }
+  }
+  if (event.target && event.target.id === 'proxy-test-preset') {
+    const url = document.getElementById('proxy-test-url');
+    if (url && event.target.value) url.value = event.target.value;
+  }
+});
+document.addEventListener('click', async function (event) {
+  const btn = event.target.closest('#proxy-test-run');
+  if (!btn) return;
+  const target = (document.getElementById('proxy-test-url') || {}).value?.trim() || '';
+  const mode = (document.getElementById('proxy-test-mode') || {}).value || 'proxy';
+  const proxy = mode === 'direct' ? '' : proxyFormURL();
+  if (!target) { toast('请填写测试地址', 'error'); return; }
+  if (mode !== 'direct' && !proxy) {
+    showProxyTestResult({ ok: false, latency_ms: 0, error: '网络代理未启用或代理地址为空' }, mode, target);
+    toast('网络代理未启用或代理地址为空', 'error', 5200);
+    return;
+  }
+  setLoading(btn, true, '测试中');
+  const box = document.getElementById('proxy-test-result');
+  if (box) {
+    box.classList.remove('hidden', 'is-error');
+    const title = document.getElementById('proxy-test-title');
+    const status = document.getElementById('proxy-test-status');
+    const latency = document.getElementById('proxy-test-latency');
+    const iconEl = document.getElementById('proxy-test-icon');
+    if (title) title.textContent = (mode === 'direct' ? '直连' : '代理') + '测试中…';
+    if (status) status.textContent = '请求中';
+    if (latency) latency.textContent = '-- ms';
+    if (iconEl) iconEl.innerHTML = icon('refresh');
+  }
+  try {
+    const data = await api('/api/proxy/test', { method: 'POST', body: { url: target, proxy } });
+    showProxyTestResult(data, mode, target);
+    if (data.ok) toast('测试成功：' + data.latency_ms + ' ms', 'success');
+    else toast('测试失败：' + (data.error || ('HTTP ' + data.status)), 'error', 6000);
+  } catch (err) {
+    showProxyTestResult({ ok: false, latency_ms: 0, error: err.message }, mode, target);
+    toast(err.message, 'error', 6000);
+  } finally { setLoading(btn, false); }
+});

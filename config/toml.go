@@ -23,6 +23,7 @@ type TOMLConfig struct {
 	Offline      TOMLOfflineConfig         `toml:"offline"`
 	Rename       TOMLRenameConfig          `toml:"rename"`
 	TMDB         TOMLTMDBConfig            `toml:"tmdb"`
+	BGM          TOMLBGMConfig             `toml:"bgm"`
 	Auto         TOMLAutoConfig            `toml:"auto"`
 	Notify       TOMLNotifyConfig          `toml:"notify"`
 	AI           TOMLAIConfig              `toml:"ai"`
@@ -111,6 +112,11 @@ type TOMLTMDBConfig struct {
 	Image  string `toml:"image"`
 }
 
+// TOMLBGMConfig holds Bangumi API settings.
+type TOMLBGMConfig struct {
+	API string `toml:"api"`
+}
+
 // TOMLRenameConfig controls renaming completed offline entries.
 type TOMLRenameConfig struct {
 	Enabled  bool   `toml:"enabled"`
@@ -195,7 +201,11 @@ type TOMLP115Config struct {
 
 // TOMLProxyConfig represents proxy configuration
 type TOMLProxyConfig struct {
-	HTTP string `toml:"http"` // HTTP proxy URL
+	Enabled  *bool  `toml:"enabled"`
+	Type     string `toml:"type"`
+	HTTP     string `toml:"http"` // Proxy URL or host:port
+	Username string `toml:"username"`
+	Password string `toml:"password"`
 }
 
 // TOMLRSSConfig represents a single RSS feed configuration

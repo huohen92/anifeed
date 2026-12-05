@@ -126,7 +126,7 @@ func (ag *Agent) offlineAdd(urls []string, cid, savepath string) ([]string, erro
 		if strings.Contains(strings.ToLower(err.Error()), "invalid ec data") {
 			lastErr = fmt.Errorf("115 拒绝添加任务（invalid ec data）：任务或文件可能已经存在，请先删除云盘文件/下载记录后重试")
 		}
-		log.Printf("[warning] add offline task failed (attempt %d/%d): %s\n", attempt+1, attempts, lastErr)
+		log.Printf("[warning] 添加离线任务失败（第 %d/%d 次）：%s\n", attempt+1, attempts, lastErr)
 		if attempt < attempts-1 {
 			time.Sleep(time.Second * time.Duration(opts.chunkDelay))
 		}
@@ -375,7 +375,7 @@ func (ag *Agent) runRssConfig(config *rsssite.RssConfig, skipEpisodes map[int]bo
 			if epErr == nil && episode > 0 && skipEpisodes[int(episode)] {
 				if allowed, decided := decisions[ItemKey(item)]; !decided || !allowed {
 					result.Covered++
-					log.Printf("[%s] episode %g already covered by earlier RSS, skip: %s", config.Name, episode, item.Title)
+					log.Printf("[%s] 第 %g 集已被之前的 RSS 覆盖，跳过：%s", config.Name, episode, item.Title)
 					continue
 				}
 			}
@@ -388,7 +388,7 @@ func (ag *Agent) runRssConfig(config *rsssite.RssConfig, skipEpisodes map[int]bo
 	selectedItems, skipped := selectWithDecisions(magnetItems, selected, decisions)
 	result.Skipped += skipped
 	if result.Skipped > 0 {
-		log.Printf("[%s] skipped %d duplicate episode version(s)\n", config.Name, result.Skipped)
+		log.Printf("[%s] 跳过 %d 个重复版本\n", config.Name, result.Skipped)
 	}
 	filteredItems := make([]rsssite.MagnetItem, 0, len(selectedItems))
 	coveredEpisodes := make([]int, 0)
@@ -418,11 +418,11 @@ func (ag *Agent) runRssConfig(config *rsssite.RssConfig, skipEpisodes map[int]bo
 		filteredItems = append(filteredItems, item)
 	}
 	if result.Empty != 0 {
-		log.Printf("[warning] [%s] has %d empty task\n", config.Name, result.Empty)
+		log.Printf("[warning] [%s] 有 %d 个空任务\n", config.Name, result.Empty)
 	}
 	result.CoveredEpisodes = coveredEpisodes
 	if len(filteredItems) == 0 {
-		log.Printf("[%s] has 0 new task\n", result.Name)
+		log.Printf("[%s] 没有新任务\n", result.Name)
 		return result
 	}
 
@@ -435,11 +435,11 @@ func (ag *Agent) runRssConfig(config *rsssite.RssConfig, skipEpisodes map[int]bo
 		hashes, err := ag.offlineAdd(urls, config.Cid, config.SavePath)
 		if err != nil {
 			result.Error = fmt.Sprintf("add offline task: %v", err)
-			log.Printf("[error] [%s] add offline task: %s\n", result.Name, err)
+			log.Printf("[error] [%s] 添加离线任务失败：%s\n", result.Name, err)
 			return result
 		}
 		successfulItems, successfulHashes := successfulMagnetItems(items, hashes, func(item rsssite.MagnetItem) {
-			log.Printf("[warning] [%s] offline task was not accepted: %s\n", config.Name, item.Title)
+			log.Printf("[warning] [%s] 离线任务未被接受：%s\n", config.Name, item.Title)
 		})
 		result.Added += len(successfulItems)
 		for _, item := range successfulItems {
@@ -447,7 +447,7 @@ func (ag *Agent) runRssConfig(config *rsssite.RssConfig, skipEpisodes map[int]bo
 			addCovered(item)
 		}
 		result.Rejected += len(items) - len(successfulItems)
-		log.Printf("[%s] [%s] add %d/%d tasks\n", result.Name, config.Url, len(successfulItems), len(urls))
+		log.Printf("[%s] [%s] 添加 %d/%d 个任务\n", result.Name, config.Url, len(successfulItems), len(urls))
 		var saveErr error
 		if opts.postProcess {
 			saveErr = ag.StoreInstance.SaveMagnetItemsWithPostprocess(successfulItems, config.Name, config.Url, successfulHashes, config.Cid, config.RenameSeason, config.RenameOffset)
@@ -455,7 +455,7 @@ func (ag *Agent) runRssConfig(config *rsssite.RssConfig, skipEpisodes map[int]bo
 			saveErr = ag.StoreInstance.SaveMagnetItems(successfulItems, config.Name, config.Url, successfulHashes)
 		}
 		if saveErr != nil {
-			log.Printf("Save magnet items error: %s\n", saveErr)
+			log.Printf("保存磁力条目失败：%s\n", saveErr)
 			result.Warning = fmt.Sprintf("save history: %v", saveErr)
 		}
 		if i < len(chunks)-1 {
@@ -541,7 +541,7 @@ func (ag *Agent) RunAllRssTasks() ([]FeedRunResult, error) {
 		for i := range configs {
 			config := configs[i]
 			if !config.Enabled || config.Completed {
-				log.Printf("[%s] disabled or completed, skipped\n", config.Name)
+				log.Printf("[%s] 已禁用或已完成，跳过\n", config.Name)
 				continue
 			}
 			groupResults := ag.RunRssConfigGroup(&config)
@@ -569,7 +569,7 @@ func (ag *Agent) ExecuteAllRssTask() {
 	for _, result := range results {
 		added += result.Added
 	}
-	log.Printf("[all] finished %d feed(s), added %d task(s)\n", len(results), added)
+	log.Printf("[全部] 完成 %d 个订阅，新增 %d 个任务\n", len(results), added)
 }
 
 // AddMagnetTasks adds magnet/ed2k/http links and returns the number of tasks
@@ -581,7 +581,7 @@ func (ag *Agent) AddMagnetTasks(magnets []string, cid string, savepath string) (
 	for i, urls := range chunks {
 		hashes, err := ag.offlineAdd(urls, cid, savepath)
 		if err != nil {
-			log.Printf("Add offline error: %s\n", err)
+			log.Printf("添加离线任务失败：%s\n", err)
 			return added, err
 		}
 		for _, hash := range hashes {
@@ -599,7 +599,7 @@ func (ag *Agent) AddMagnetTasks(magnets []string, cid string, savepath string) (
 
 func (ag *Agent) AddMagnetTask(magnets []string, cid string, savepath string) {
 	if _, err := ag.AddMagnetTasks(magnets, cid, savepath); err != nil {
-		log.Printf("Add offline error: %s\n", err)
+		log.Printf("添加离线任务失败：%s\n", err)
 	}
 }
 func (ag *Agent) OfflineClear(num int) (err error) {
@@ -646,7 +646,7 @@ func SaveCookies(agent *elevengo.Agent) {
 	// Determine save location using config package
 	savePath := determineCookieSavePath()
 	if err := os.WriteFile(savePath, []byte(cookies), 0600); err != nil {
-		log.Printf("failed to save cookies to %s: %v\n", savePath, err)
+		log.Printf("保存 Cookies 到 %s 失败：%v\n", savePath, err)
 	}
 }
 
