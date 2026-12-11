@@ -1,0 +1,81 @@
+# Telegram 机器人
+
+Telegram 机器人使用长轮询，不要求公网 Webhook。
+
+## 配置
+
+进入：
+
+```text
+设置 → 账号与连接 → Telegram 机器人
+```
+
+填写：
+
+```text
+Bot Token
+Telegram API 地址
+允许的 Chat ID
+是否允许 AI 对话
+```
+
+`Telegram API 地址` 默认：
+
+```text
+https://api.telegram.org
+```
+
+可以改成自建 Bot API 或反向代理。
+
+## 获取 Chat ID
+
+先给机器人发送：
+
+```text
+/id
+```
+
+把返回的 Chat ID 填入允许列表。未配置 Chat ID 时，机器人不会执行命令。
+
+多个 Chat ID 用逗号分隔，群组 ID 通常是负数。
+
+## 命令
+
+```text
+/start      开始
+/help       帮助
+/status     运行状态
+/feeds      订阅列表
+/run 名称   运行单个订阅
+/runall     运行全部
+/logs 50    最近日志
+/find 关键词 搜索设置
+/settings   设置摘要
+/clear      清空 AI 上下文
+/id         查看 Chat ID
+```
+
+运行和 AI 修改操作会显示确认按钮。
+
+## AI 对话
+
+开启「允许使用 AI 对话」后，普通文字会交给 AI 助手。
+
+AI 权限仍需在 Web UI 中设置为「完整权限」，并且修改操作需要 Telegram 按钮确认。
+
+## 重试机制
+
+```text
+连续失败 1～9 次：每 5 秒重试
+连续失败达到 10 次：每 5 分钟重试
+成功一次：失败计数清零
+```
+
+保存配置后会重置失败计数并立即重试。
+
+## 安全
+
+- 只允许白名单 Chat ID
+- Bot Token 不要公开
+- 修改和运行需要确认
+- 不要让机器人执行系统 Shell

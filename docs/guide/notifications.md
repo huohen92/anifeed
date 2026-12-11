@@ -1,0 +1,125 @@
+# 通知与 Webhook
+
+## 普通通知
+
+进入：
+
+```text
+设置 → 下载与通知 → 通知
+```
+
+支持：
+
+- 企业微信机器人
+- 通用 Webhook
+
+通知内容是纯文本，可配置是否包含：
+
+```text
+运行摘要
+订阅明细
+错误信息
+时间
+```
+
+## 事件
+
+可以分别开启或关闭：
+
+| 事件 | 含义 |
+|---|---|
+| `run` | 运行汇总 |
+| `added` | 添加至云下载 |
+| `completed` | 115 离线完成 |
+| `renamed` | 重命名完成 |
+| `moved` | 转移文件成功 |
+| `failed` | 下载失败 |
+| `backup` | 自动添加备用 RSS |
+| `idle` | 摸鱼提醒 |
+| `hourly` | 整点更新 |
+| `wash` | 洗版完成 |
+
+`completed` 表示离线下载完成，不代表重命名或转移已经完成。
+
+## 通知模板
+
+单条更新通知使用模板，常用变量：
+
+```text
+${action}
+${title}
+${score}
+${themoviedbName}
+${bgmUrl}
+${season}
+${episode}
+${subgroup}
+${currentEpisodeNumber}
+${totalEpisodeNumber}
+${year}
+${month}
+${date}
+${text}
+${bgmEpisodeTitle}
+```
+
+阶段通知的 `${action}` 分别为：
+
+```text
+离线完成
+重命名完成
+转移文件成功
+```
+
+## 触发 Webhook
+
+触发 Webhook 是独立通道，可以按事件请求外部 API。
+
+配置：
+
+```text
+请求地址
+请求方法
+Content-Type
+请求头
+请求体模板
+超时
+触发事件
+```
+
+模板变量：
+
+```text
+${event}
+${title}
+${status}
+${text}
+${text_json}
+${timestamp}
+${payload}
+```
+
+`${text_json}` 已经过 JSON 转义，适合直接放进 JSON 请求体。
+
+### 调用 tgto 整理示例
+
+```http
+POST http://172.20.0.1:12366/api/organize-history/run
+Authorization: Bearer <token>
+Content-Type: application/json
+
+{
+  "source": "115网盘",
+  "confirmed": true
+}
+```
+
+`source` 可用值：
+
+```text
+115网盘
+115网盘音乐
+115网盘分享
+```
+
+测试按钮会真实请求目标地址，可能触发实际整理，请先确认。
