@@ -61,6 +61,16 @@ animes.garden              → AnimeGarden
 
 添加订阅前可以先使用预览，检查规则是否命中预期条目。
 
+## Mikan 站点地址
+
+Mikan 站点地址独立放在：
+
+```text
+设置 → 整理与命名 → Mikan 站点
+```
+
+用于生成 Mikan RSS 地址，可改为镜像站。
+
 ## 运行
 
 支持：
