@@ -123,3 +123,5 @@ Content-Type: application/json
 ```
 
 测试按钮会真实请求目标地址，可能触发实际整理，请先确认。
+
+完整配置、来源值和触发事件选择见 [Tgto 整理联动](/guide/ttd-webhook)。

@@ -42,6 +42,7 @@ export default defineConfig({
           { text: '离线与重命名', link: '/guide/offline-rename' },
           { text: '备用 RSS', link: '/guide/backup-rss' },
           { text: '通知与 Webhook', link: '/guide/notifications' },
+          { text: 'Tgto 整理联动', link: '/guide/ttd-webhook' },
           { text: 'Telegram 机器人', link: '/guide/telegram' },
           { text: 'AI 助手', link: '/guide/ai' },
         ],
