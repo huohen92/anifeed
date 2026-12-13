@@ -46,6 +46,7 @@
 单条更新通知使用模板，常用变量：
 
 ```text
+${eventEmoji}
 ${action}
 ${title}
 ${score}
@@ -70,6 +71,17 @@ ${bgmEpisodeTitle}
 重命名完成
 转移文件成功
 ```
+
+`${eventEmoji}` 会根据事件自动替换：
+
+| 事件 | 图案 |
+|---|---|
+| `added` | 📥 |
+| `completed` | ✅ |
+| `renamed` | ✏️ |
+| `moved` | 📦 |
+| `failed` | ⚠️ |
+| 其他 | 📺 |
 
 ## 触发 Webhook
 
