@@ -48,10 +48,14 @@ https://api.telegram.org
 /start      开始
 /help       帮助
 /status     运行状态
-/feeds      订阅列表
-/run 名称   运行单个订阅
+/feeds      订阅列表（分页，可直接运行或查看详情）
+/feed 名称  订阅详情
+/run 名称   运行单个订阅（支持模糊匹配）
 /runall     运行全部
-/logs 50    最近日志
+/tasks      最近离线任务
+/history    最近下载历史
+/logs 20    最近日志
+/errors     最近错误
 /find 关键词 搜索设置
 /settings   设置摘要
 /clear      清空 AI 上下文
@@ -59,6 +63,8 @@ https://api.telegram.org
 ```
 
 运行和 AI 修改操作会显示确认按钮。
+
+机器人启动后会自动注册命令菜单；订阅列表、日志、任务和历史提供刷新按钮。
 
 ## AI 对话
 
