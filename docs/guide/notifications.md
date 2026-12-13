@@ -33,7 +33,7 @@
 | `completed` | 115 离线完成 |
 | `renamed` | 重命名完成 |
 | `moved` | 转移文件成功 |
-| `failed` | 下载失败 |
+| `failed` | 离线失败 |
 | `backup` | 自动添加备用 RSS |
 | `idle` | 摸鱼提醒 |
 | `hourly` | 整点更新 |
