@@ -47,7 +47,7 @@ https://api.telegram.org
 ```text
 /start      开始
 /help       帮助
-/status     运行状态
+/status     运行状态（Logo 卡片）
 /feeds      订阅列表（分页，可直接运行或查看详情）
 /feed 名称  订阅详情
 /run 名称   运行单个订阅（支持模糊匹配）
@@ -63,6 +63,8 @@ https://api.telegram.org
 ```
 
 运行和 AI 修改操作会显示确认按钮。
+
+`/status` 会显示项目 Logo 卡片；大部分按钮操作会直接编辑原卡片，不再重复发送新消息。
 
 机器人启动后会自动注册命令菜单；订阅列表、日志、任务和历史提供刷新按钮。
 

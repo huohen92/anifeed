@@ -19,6 +19,8 @@
 
 每个渠道都可以单独设置推送事件、通知模板、Emoji、整点推送时间和测试通知。
 
+每个渠道还可以单独开启「附带海报」：Telegram 会发送海报图片，其他渠道会在消息中追加海报 URL。模板中可使用 `${poster}` 字段。
+
 Webhook、企业微信机器人、企业微信应用和 Telegram 使用各自的基础模板和独立模板设置：
 
 - Webhook：完整字段模板
@@ -70,6 +72,7 @@ ${title}
 ${score}
 ${themoviedbName}
 ${bgmUrl}
+${poster}
 ${season}
 ${episode}
 ${subgroup}
