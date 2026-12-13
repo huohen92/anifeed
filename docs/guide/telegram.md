@@ -7,7 +7,7 @@ Telegram 机器人使用长轮询，不要求公网 Webhook。
 进入：
 
 ```text
-设置 → 账号与连接 → Telegram 机器人
+设置 → 下载与通知 → 通知 → 添加通知渠道 → Telegram
 ```
 
 填写：
@@ -16,8 +16,11 @@ Telegram 机器人使用长轮询，不要求公网 Webhook。
 Bot Token
 Telegram API 地址
 允许的 Chat ID
+启用机器人功能
 是否允许 AI 对话
 ```
+
+「启用机器人功能」开启后才会启动长轮询、命令和 AI 对话；关闭时该渠道只用于发送通知。
 
 `Telegram API 地址` 默认：
 
