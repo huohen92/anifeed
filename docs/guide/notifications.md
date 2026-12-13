@@ -36,7 +36,7 @@
 | `failed` | 离线失败 |
 | `backup` | 自动添加备用 RSS |
 | `idle` | 摸鱼提醒 |
-| `hourly` | 整点更新 |
+| `hourly` | 整点推送 |
 | `wash` | 洗版完成 |
 
 `completed` 表示离线下载完成，不代表重命名或转移已经完成。
