@@ -52,6 +52,7 @@ export default defineConfig({
         items: [
           { text: '自动化', link: '/guide/automation' },
           { text: '网络代理', link: '/guide/proxy' },
+          { text: '网络、端口与通知渠道', link: '/guide/network' },
           { text: '配置参考', link: '/reference/configuration' },
           { text: '命令行', link: '/reference/cli' },
           { text: '架构说明', link: '/reference/architecture' },
