@@ -16,6 +16,7 @@
 
 - 企业微信机器人
 - 企业微信应用
+- 企业微信智能机器人（WebSocket）
 - 通用 Webhook
 - Telegram
 - 触发 Webhook

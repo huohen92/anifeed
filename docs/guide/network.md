@@ -181,6 +181,22 @@ URL 中的 `token` 是 AniFeed 访问令牌，不是企业微信回调 Token。�
 - 出站访问企业微信 Webhook 地址，通常为 HTTPS 443
 - 不需要入站
 
+### 企业微信智能机器人（WebSocket）
+
+配置：
+
+- Bot ID
+- Secret
+- WebSocket 地址（可选）
+- 推送目标 Chat ID（用户 userid 或群聊 chatid）
+
+网络要求：
+
+- AniFeed 主动连接 `wss://openws.work.weixin.qq.com`
+- 不需要入站回调
+- 当前用于主动推送文字/Markdown
+- 不支持 News 图文、海报图片
+
 ### 企业微信应用
 
 配置：
