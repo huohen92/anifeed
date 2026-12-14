@@ -196,6 +196,7 @@ URL 中的 `token` 是 AniFeed 访问令牌，不是企业微信回调 Token。�
 - AniFeed 主动连接 `wss://openws.work.weixin.qq.com`
 - 不需要入站回调
 - 当前用于主动推送文字/Markdown
+- 智能机器人默认使用 Markdown 通知模板（`###` 标题、加粗字段），与普通 Webhook/企业微信群机器人模板分开
 - 支持命令和普通文字 AI 对话（需勾选「普通文字交给 AI」）
 - 不支持 News 图文、海报图片
 
