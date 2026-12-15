@@ -82,6 +82,18 @@ func (s *Server) handleWeComMenu(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, "菜单 JSON 需要包含 button 数组")
 		return
 	}
+	if len(buttons) > 3 {
+		writeAPIError(w, http.StatusBadRequest, "企业微信自定义菜单最多支持 3 个一级菜单")
+		return
+	}
+	for _, item := range buttons {
+		if button, ok := item.(map[string]any); ok {
+			if sub, ok := button["sub_button"].([]any); ok && len(sub) > 5 {
+				writeAPIError(w, http.StatusBadRequest, "企业微信自定义菜单每个一级菜单最多支持 5 个子菜单")
+				return
+			}
+		}
+	}
 	agentID, err := strconv.Atoi(strings.TrimSpace(ch.WeComAppAgentID))
 	if err != nil {
 		writeAPIError(w, http.StatusBadRequest, "企业微信应用 AgentID 无效")

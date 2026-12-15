@@ -4860,6 +4860,7 @@ function renderSettingsSkeleton() {
           ${skeletonCard('cloud', '115 账号', '当前登录账号与连接状态', 3)}
           ${skeletonCard('info', 'AI 助手', 'OpenAI / DeepSeek 兼容 API，用于查询和受控操作', 3)}
           ${skeletonCard('server', '服务与访问', 'Web UI 监听地址、登录保护与代理', 4)}
+          ${skeletonCard('play', '管理Emby', '连接 Emby 与推送通知管理', 3)}
           ${skeletonCard('link', '网络代理', 'HTTP / SOCKS5 代理与连通性测试', 3)}
         </div>
       </div>
@@ -5020,6 +5021,7 @@ async function initInputGuards() {
     if (event.target.closest('input, button, select, textarea, a, .switch')) return;
     const label = event.target.closest('label');
     if (!label || !label.querySelector('.switch')) return;
+    if (label.dataset.switchClickable === '1') return;
     event.preventDefault();
   }, true);
 }

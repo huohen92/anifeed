@@ -62,3 +62,8 @@ docs/AniFeed-WebUI-*.zip
 /posters/
 
 .signing/
+
+# Release metadata is uploaded as GitHub Release assets, not committed
+/AniFeed-*-RELEASE.md
+/AniFeed-*.sha256
+/AniFeed-*-fnos-developer.crt

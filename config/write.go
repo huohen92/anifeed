@@ -117,6 +117,7 @@ func MarshalTOML(cfg *TOMLConfig) ([]byte, error) {
 	// [offline]
 	b.WriteString("[offline]\n")
 	writeKV(&b, "default_cid", quote(cfg.Offline.DefaultCid))
+	writeKV(&b, "bot_save_cid", quote(cfg.Offline.BotSaveCid))
 	writeKV(&b, "default_savepath", quote(cfg.Offline.DefaultSavePath))
 	b.WriteString("global_exclude = ")
 	b.WriteString(stringArray(cfg.Offline.GlobalExclude))
@@ -229,7 +230,7 @@ func MarshalTOML(cfg *TOMLConfig) ([]byte, error) {
 	b.WriteString("[notify]\n")
 	notifyType := cfg.Notify.Type
 	if notifyType == "" {
-		notifyType = "auto"
+		notifyType = "generic"
 	}
 	writeKV(&b, "type", quote(notifyType))
 	writeKV(&b, "webhook", quote(cfg.Notify.Webhook))
@@ -290,7 +291,7 @@ func MarshalTOML(cfg *TOMLConfig) ([]byte, error) {
 		writeKV(&b, "enabled", strconv.FormatBool(ch.Enabled))
 		channelType := ch.Type
 		if channelType == "" {
-			channelType = "auto"
+			channelType = "generic"
 		}
 		writeKV(&b, "type", quote(channelType))
 		writeKV(&b, "webhook", quote(ch.Webhook))
@@ -324,6 +325,7 @@ func MarshalTOML(cfg *TOMLConfig) ([]byte, error) {
 		writeKV(&b, "emoji_enabled", strconv.FormatBool(ch.EmojiEnabled))
 		writeKV(&b, "skip_no_change", strconv.FormatBool(ch.SkipNoChange))
 		writeKV(&b, "poster_enabled", strconv.FormatBool(ch.PosterEnabled))
+		writeKV(&b, "autosave_enabled", strconv.FormatBool(ch.AutoSaveEnabled))
 		writeKV(&b, "hourly_enabled", strconv.FormatBool(ch.HourlyEnabled))
 		b.WriteString("hourly_hours = [")
 		for i, hour := range ch.HourlyHours {
@@ -418,6 +420,24 @@ func MarshalTOML(cfg *TOMLConfig) ([]byte, error) {
 	writeKV(&b, "api", quote(cfg.Telegram.API))
 	writeKV(&b, "allowed_chat_ids", stringArray(cfg.Telegram.AllowedChatIDs))
 	writeKV(&b, "use_ai", strconv.FormatBool(cfg.Telegram.UseAI == nil || *cfg.Telegram.UseAI))
+	b.WriteString("\n")
+
+	// [emby]
+	b.WriteString("[emby]\n")
+	writeKV(&b, "enabled", strconv.FormatBool(cfg.Emby.Enabled))
+	writeKV(&b, "api_key", quote(cfg.Emby.APIKey))
+	writeKV(&b, "ai_enabled", strconv.FormatBool(cfg.Emby.AIEnabled))
+	writeKV(&b, "server_url", quote(cfg.Emby.ServerURL))
+	mergeWindow := cfg.Emby.MergeWindowSeconds
+	if mergeWindow <= 0 {
+		mergeWindow = 30
+	}
+	writeKV(&b, "merge_window_seconds", strconv.Itoa(mergeWindow))
+	dedupeWindow := cfg.Emby.DedupeWindowSeconds
+	if dedupeWindow <= 0 {
+		dedupeWindow = 60
+	}
+	writeKV(&b, "dedupe_window_seconds", strconv.Itoa(dedupeWindow))
 	b.WriteString("\n")
 
 	// [lab]

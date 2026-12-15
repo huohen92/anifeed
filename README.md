@@ -22,7 +22,9 @@ AniFeed 将 Mikan、AniBT、AnimeGarden 或其他 RSS 中的动漫资源自动�
 - BGM / TMDB 辅助集数偏移
 - 离线完成后重命名、转移保存目录
 - 企业微信机器人、企业微信应用、企业微信智能机器人（WebSocket）与触发 Webhook
+- Emby/Jellyfin 入库 Webhook 通知（纯 Go、按渠道开关）
 - Telegram 机器人，可查询、运行和使用 AI
+- 机器人自动识别 BT、ed2k、115 分享链接并转存
 - 手动触发 Webhook 按钮与 AI 思考中提示
 - AI 设置搜索与受控应用操作
 - Docker、Linux systemd、飞牛 fnOS 原生包

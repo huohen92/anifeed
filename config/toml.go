@@ -28,6 +28,7 @@ type TOMLConfig struct {
 	Notify       TOMLNotifyConfig          `toml:"notify"`
 	AI           TOMLAIConfig              `toml:"ai"`
 	Telegram     TOMLTelegramConfig        `toml:"telegram"`
+	Emby         TOMLEmbyConfig            `toml:"emby"`
 	Downloader   TOMLDownloadersConfig     `toml:"downloader"`
 	Lab          TOMLLabConfig             `toml:"lab"`
 	RSS          []TOMLRSSConfig           `toml:"rss"`
@@ -44,6 +45,7 @@ type TOMLSubscriptionConfig struct {
 // TOMLOfflineConfig holds defaults applied to every offline task.
 type TOMLOfflineConfig struct {
 	DefaultCid           string   `toml:"default_cid"`
+	BotSaveCid           string   `toml:"bot_save_cid"`
 	DefaultSavePath      string   `toml:"default_savepath"`
 	GlobalExclude        []string `toml:"global_exclude"`
 	SkipX5               bool     `toml:"skip_x5"`
@@ -105,6 +107,15 @@ type TOMLTelegramConfig struct {
 	UseAI          *bool    `toml:"use_ai"`
 }
 
+type TOMLEmbyConfig struct {
+	Enabled             bool   `toml:"enabled"`
+	APIKey              string `toml:"api_key"`
+	AIEnabled           bool   `toml:"ai_enabled"`
+	ServerURL           string `toml:"server_url"`
+	MergeWindowSeconds  int    `toml:"merge_window_seconds"`
+	DedupeWindowSeconds int    `toml:"dedupe_window_seconds"`
+}
+
 type TOMLAIConfig struct {
 	Enabled    bool   `toml:"enabled"`
 	Provider   string `toml:"provider"`
@@ -162,6 +173,7 @@ type TOMLNotifyChannel struct {
 	EmojiEnabled         bool     `toml:"emoji_enabled"`
 	SkipNoChange         bool     `toml:"skip_no_change"`
 	PosterEnabled        bool     `toml:"poster_enabled"`
+	AutoSaveEnabled      bool     `toml:"autosave_enabled"`
 	HourlyEnabled        bool     `toml:"hourly_enabled"`
 	HourlyHours          []int    `toml:"hourly_hours"`
 	TelegramAPI          string   `toml:"telegram_api"`
@@ -458,7 +470,7 @@ func validateTOMLConfig(cfg *TOMLConfig, path string) error {
 		}
 	}
 	switch strings.ToLower(strings.TrimSpace(cfg.Notify.Type)) {
-	case "", "auto", "generic", "wecom":
+	case "", "generic", "wecom", "wecom_app", "wecom_ws", "telegram", "trigger":
 	default:
 		return fmt.Errorf("invalid notify.type %q in %s", cfg.Notify.Type, path)
 	}

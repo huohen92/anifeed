@@ -91,7 +91,7 @@ run_on_start = false               # 服务启动后立即运行一次
 
 # 通知（运行摘要推送到 Webhook）
 [notify]
-type = "auto"                       # auto | generic | wecom
+type = "generic"                    # generic | wecom
 webhook = ""
 content = ["summary", "details", "errors", "time"]
 on_success = true
@@ -209,7 +209,7 @@ disable_legacy = true  # 不再回退读取 rss.json / node-site-config.json / .
 
 #### [notify] 通知
 
-- `type`: `auto`（自动识别企业微信）、`generic`（通用 JSON Webhook）或 `wecom`（企业微信机器人）
+- `type`: `generic`（通用 JSON Webhook）或 `wecom`（企业微信机器人）
 - `webhook`: 运行结束后 POST 的地址，留空关闭；企业微信填机器人 Webhook URL
 - `content`: 纯文本通知包含的内容，可选 `summary`（运行摘要）、`details`（订阅明细）、`errors`（错误）、`time`（时间）
 - `on_success`: 成功时是否推送

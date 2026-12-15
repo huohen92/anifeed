@@ -56,7 +56,7 @@ func sampleTOMLConfig() *TOMLConfig {
 		},
 		Auto: TOMLAutoConfig{Enabled: true, IntervalMinutes: 15, RunOnStart: true},
 		Notify: TOMLNotifyConfig{
-			Type:                   "auto",
+			Type:                   "generic",
 			Webhook:                "https://example.com/hook",
 			Content:                DefaultNotifyContent(),
 			Events:                 DefaultNotifyEvents(),

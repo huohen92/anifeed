@@ -7,6 +7,7 @@ AniFeed 通常不直接暴露公网端口，而是位于反向代理、API 网�
 - 如果由反向代理/API 网关提供公网入口：AniFeed 自身可以只监听内网，不需要公网入站；公网入口（代理 API 端）需要入站并转发到 AniFeed
 - 如果 AniFeed 必须主动发送通知、抓取 RSS、调用 AI 或访问外部 Webhook：需要相应的出站能力；如果出站也统一走网络代理，则允许访问该代理即可
 - 企业微信应用回调必须经过一个公网可访问的入口，再转发到 AniFeed 的 `/api/v1/message/`
+- Emby/Jellyfin 入库通知需要媒体服务器能访问 AniFeed 的 `/api/v1/emby/webhook`；如果两者在同一局域网，通常无需公网
 
 - 只在本机或内网通过 Web UI 使用：不需要开放公网出入站
 - 通过域名、Nginx、Caddy 或 Cloudflare 访问：只需让反向代理接收公网请求，再转发到 AniFeed
@@ -26,6 +27,7 @@ AniFeed 通常不直接暴露公网端口，而是位于反向代理、API 网�
 | Telegram 机器人 | 不需要 | AniFeed 使用长轮询主动访问 Telegram |
 | 企业微信机器人 / 应用 / 智能机器人发消息 | 不需要 | AniFeed 主动访问企业微信 API 或 WebSocket |
 | 企业微信智能机器人 | 不需要 | 主动连接 WebSocket 长连接 |
+| Emby/Jellyfin 入库 Webhook | 是 | Emby/Jellyfin 主动请求 `/api/v1/emby/webhook` |
 | 通用 Webhook / 触发 Webhook | 不需要 | 由 AniFeed 主动发起请求 |
 
 建议使用反向代理时：

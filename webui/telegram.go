@@ -86,6 +86,16 @@ func (s *Server) telegramHTTPClient(cfg *config.Config, timeout time.Duration, a
 	return &http.Client{Timeout: timeout, Transport: transport}
 }
 
+func redactTelegramToken(text, token string) string {
+	token = strings.TrimSpace(token)
+	if token == "" {
+		return text
+	}
+	text = strings.ReplaceAll(text, token, "***")
+	text = strings.ReplaceAll(text, url.PathEscape(token), "***")
+	return text
+}
+
 func (s *Server) telegramCall(ctx context.Context, cfg *config.Config, api, token, method string, payload any, out any, timeout time.Duration) error {
 	base := strings.TrimRight(strings.TrimSpace(api), "/")
 	if base == "" {
@@ -105,13 +115,13 @@ func (s *Server) telegramCall(ctx context.Context, cfg *config.Config, api, toke
 	endpoint := base + "/bot" + url.PathEscape(token) + "/" + method
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, body)
 	if err != nil {
-		return err
+		return fmt.Errorf("创建 Telegram 请求失败: %s", redactTelegramToken(err.Error(), token))
 	}
 	req.Header.Set("Content-Type", "application/json")
 	client := s.telegramHTTPClient(cfg, timeout, base)
 	resp, err := client.Do(req)
 	if err != nil {
-		return fmt.Errorf("Telegram API 连接失败: %w", err)
+		return fmt.Errorf("Telegram API 连接失败: %s", redactTelegramToken(err.Error(), token))
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
@@ -383,6 +393,12 @@ func (s *Server) handleTelegramMessage(ctx context.Context, cfg *config.Config, 
 	if !telegramChatIDAllowed(t, chatID) {
 		_ = s.telegramSend(ctx, cfg, t, chatID, fmt.Sprintf("未授权的 Chat ID：%d\n请先在 AniFeed 设置中添加此 ID。", chatID), nil)
 		return
+	}
+	if channel := telegramAutoSaveChannel(cfg, t); channel != nil {
+		if reply, handled := s.handleBotAutoSave(cfg, *channel, text); handled {
+			_ = s.telegramSend(ctx, cfg, t, chatID, reply, nil)
+			return
+		}
 	}
 	command, args := splitTelegramCommand(text)
 	switch command {

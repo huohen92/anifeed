@@ -74,6 +74,26 @@ function initPriorityEditor(cfg) {
   };
   draw();
 }
+
+const SETTINGS_OPEN_FOLDS_KEY = 'anifeed_settings_open_folds';
+function readSettingsOpenFolds() {
+  try {
+    const raw = sessionStorage.getItem(SETTINGS_OPEN_FOLDS_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    return new Set(Array.isArray(parsed) ? parsed : []);
+  } catch (_) {
+    return new Set();
+  }
+}
+function rememberSettingsOpenFolds() {
+  try {
+    const open = [...document.querySelectorAll('.settings-fold[open]')]
+      .map(el => (el.querySelector('summary .fold-title')?.textContent || '').trim())
+      .filter(Boolean);
+    sessionStorage.setItem(SETTINGS_OPEN_FOLDS_KEY, JSON.stringify(open));
+  } catch (_) {}
+}
 function initSettingsSections() {
   const cards = $$('.settings-stack > section.card');
   if (!cards.length) return;
@@ -82,6 +102,7 @@ function initSettingsSections() {
     '个性化': 'personal',
     'AI 助手': 'connection',
     '服务与访问': 'connection',
+    '管理Emby': 'connection',
     '网络代理': 'connection',
     '默认离线设置': 'download',
     'qBittorrent 兜底（未验证）': 'download',
@@ -104,7 +125,7 @@ function initSettingsSections() {
     '资源占用': 'about',
   };
   const sectionMeta = {
-    connection: ['账号与连接', '115 账号、AI 助手、Web 访问和代理设置'],
+    connection: ['账号与连接', '115 账号、AI 助手、Web 访问、Emby 管理和代理设置'],
     download: ['下载与通知', '115、qBittorrent 兜底（未验证）、自动运行和通知设置'],
     organize: ['整理与命名', '重命名、TMDB、Mikan 站点、Bangumi 和洗版'],
     subgroups: ['字幕组与规则', '喜好顺序、匹配模板、别名和自动规则'],
@@ -131,11 +152,13 @@ function initSettingsSections() {
     '自动应用最佳规则': ['自动规则优先级', '语言、字幕、容器和分辨率的自动选择顺序'],
     '字幕组别名': ['别名映射', '主名称与别名的自动映射'],
     'AI 助手': ['AI 设置', 'OpenAI 兼容接口、权限与密钥'],
+    '管理Emby': ['管理Emby', '连接 Emby 与推送通知管理'],
     '服务与访问': ['服务与访问', 'Web 访问、登录保护与安全策略'],
     '网络代理': ['网络代理', 'HTTP/SOCKS5 代理与连通性测试'],
     '数据库与缓存': ['数据库与缓存', 'SQLite 历史库与 115 请求节流'],
     '资源占用': ['资源占用', '内存、磁盘、数据库与缓存占用'],
   };
+  const openFolds = readSettingsOpenFolds();
   cards.forEach(card => {
     const title = (card.querySelector('.section-title h3') || {}).textContent || '';
     card.dataset.settingsGroup = groupByTitle[title.trim()] || 'connection';
@@ -145,12 +168,14 @@ function initSettingsSections() {
       details.className = 'settings-fold';
       details.dataset.settingsGroup = card.dataset.settingsGroup;
       details.innerHTML = `<summary><span class="fold-title">${fold[0]}</span><small>${fold[1]}</small><span class="fold-state"></span></summary><div class="settings-fold-body"></div>`;
+      details.open = openFolds.has(fold[0].trim());
       card.parentNode.insertBefore(details, card);
       details.querySelector('.settings-fold-body').appendChild(card);
+      details.addEventListener('toggle', rememberSettingsOpenFolds);
     }
   });
   // 连接与账号：115 账号 -> AI 助手 -> 服务与访问（放最后）
-  const CONNECTION_ORDER = { '115 账号': 0, 'AI 助手': 1, '服务与访问': 2, '网络代理': 3 };
+  const CONNECTION_ORDER = { '115 账号': 0, 'AI 助手': 1, '服务与访问': 2, '管理Emby': 3, '网络代理': 4 };
   const stack = document.querySelector('.settings-stack');
   if (stack) {
     const conn = [...stack.children].filter(node => (node.dataset && node.dataset.settingsGroup) === 'connection');
@@ -650,7 +675,7 @@ function openFinalPathHelp() {
   });
 }
 
-const NOTIFY_CHANNEL_TYPES = [['auto','自动识别'],['generic','通用 Webhook'],['wecom','企业微信机器人'],['wecom_app','企业微信应用'],['wecom_ws','企业微信智能机器人'],['telegram','Telegram'],['trigger','触发 Webhook']];
+const NOTIFY_CHANNEL_TYPES = [['generic','通用 Webhook'],['wecom','企业微信机器人'],['wecom_app','企业微信应用'],['wecom_ws','企业微信智能机器人'],['telegram','Telegram'],['trigger','触发 Webhook']];
 const NOTIFY_CHANNEL_TYPE_LABELS = Object.fromEntries(NOTIFY_CHANNEL_TYPES);
 const NOTIFY_CHANNEL_EVENTS = [['run','运行汇总'],['added','添加至云下载'],['completed','离线完成'],['renamed','重命名完成'],['moved','转移文件成功'],['failed','离线失败'],['backup','自动添加备用 RSS'],['idle','摸鱼提醒'],['hourly','整点推送'],['wash','洗版完成']];
 function defaultWeComMenu() {
@@ -659,11 +684,13 @@ function defaultWeComMenu() {
   return JSON.stringify({ button: [
     { type: 'click', name: '运行状态', key: '/status' },
     { type: 'click', name: '订阅列表', key: '/feeds' },
-    { type: 'click', name: '最近任务', key: '/tasks' },
-    { type: 'click', name: label, key: '/triggerwebhook' }
+    { name: '更多', sub_button: [
+      { type: 'click', name: label, key: '/triggerwebhook' },
+      { type: 'click', name: '最近任务', key: '/tasks' }
+    ] }
   ] }, null, 2);
 }
-const NOTIFY_TEMPLATE_KEYS = { auto: 'webhook', generic: 'webhook', wecom: 'wecom', wecom_app: 'wecom_app', wecom_ws: 'wecom', telegram: 'telegram' };
+const NOTIFY_TEMPLATE_KEYS = { generic: 'webhook', wecom: 'wecom', wecom_app: 'wecom_app', wecom_ws: 'wecom', telegram: 'telegram' };
 const NOTIFY_CHANNEL_TEMPLATES = {
   wecom_ws: ['### ${eventEmoji} ${title}', '**事件类型：** ${action}', '**评分：** ${score}', '**TMDB：** ${themoviedbName}', '**BGM：** ${bgmUrl}', '**季 / 集：** ${season} / ${episode}', '**字幕组：** ${subgroup}', '**进度：** ${currentEpisodeNumber}/${totalEpisodeNumber}', '**首播：** ${year}年${month}月${date}日', '**事件：** ${text}', '**BGM 集标题：** ${bgmEpisodeTitle}'].join('\n'),
   webhook: ['${eventEmoji} 通知', '🏷️ 事件类型: ${action}', '📄 标题: ${title}', '⭐ 评分: ${score}', '🎬 TMDB标题: ${themoviedbName}', '🔗 BGM: ${bgmUrl}', '📺 季: ${season}', '🎞️ 集: ${episode}', '👥 字幕组: ${subgroup}', '📊 进度: ${currentEpisodeNumber}/${totalEpisodeNumber}', '📅 首播: ${year}年${month}月${date}日', '📌 事件: ${text}', '🎵 BGM集标题: ${bgmEpisodeTitle}'].join('\n'),
@@ -679,13 +706,13 @@ function isDefaultNotifyTemplateValue(value) {
   return (first === '通知' || first === '${eventEmoji} 通知') && text.includes('BGM集标题: ${bgmEpisodeTitle}');
 }
 function defaultNotifyChannel(name = '通知渠道', type = 'generic') {
-  const template = notifyBaseTemplate(type === 'generic' || type === 'auto' ? 'webhook' : type);
+  const template = notifyBaseTemplate(type === 'generic' ? 'webhook' : type);
   return {
     id: 'ch_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
     name, enabled: true, type, webhook: '', events: [],
     template, template_webhook: notifyBaseTemplate('webhook'), template_wecom: notifyBaseTemplate(type === 'wecom_ws' ? 'wecom_ws' : 'wecom'),
     template_telegram: notifyBaseTemplate('telegram'), template_wecom_app: notifyBaseTemplate('wecom_app'),
-    emoji_enabled: true, skip_no_change: false, poster_enabled: true, hourly_hours: [],
+    emoji_enabled: true, skip_no_change: false, poster_enabled: true, autosave_enabled: false, hourly_hours: [],
     wecom_mode: 'news', trigger_method: 'POST', trigger_headers: '', trigger_content_type: 'application/json', trigger_body: DEFAULT_TRIGGER_BODY,
     telegram_api: 'https://api.telegram.org', telegram_token: '', telegram_chat_ids: '',
     telegram_use_ai: true, telegram_bot: false,
@@ -698,6 +725,9 @@ function defaultNotifyChannel(name = '通知渠道', type = 'generic') {
 
 function wecomCallbackURL(token) {
   return window.location.origin + '/api/v1/message/?token=' + encodeURIComponent(token);
+}
+function embyWebhookURL(token) {
+  return window.location.origin + '/api/v1/emby/webhook?token=' + encodeURIComponent(token);
 }
 
 function notifyChannelCard(ch, index) {
@@ -795,12 +825,22 @@ function notifyChannelCard(ch, index) {
         <label class="field"><span>整点推送时间点</span><input class="input" data-ch="hourly_hours" value="${esc(((ch.hourly_hours || []).join(', ')))}" placeholder="0, 6, 12, 18"><span class="hint">不填写表示不启用</span></label>
       </div>
       </div>
+      <div class="notify-section" data-ch-autosave hidden>
+        <div class="notify-section-head"><strong>机器人链接识别</strong><small>自动转存 115 分享链接，离线 BT/ed2k</small></div>
+        <label class="check" style="height:36px" data-switch-clickable="1"><span class="switch"><input type="checkbox" data-ch="autosave_enabled" ${ch.autosave_enabled ? 'checked' : ''}><span></span></span><span>开启识别自动转存</span></label>
+        <span class="hint">自动识别 BT、ed2k 和 115 分享链接，并保存到「机器人转存文件夹」；仅对可交互机器人渠道生效</span>
+      </div>
+      <div class="notify-section">
+        <div class="notify-section-head"><strong>Emby 入库通知</strong><small>开启后接收 Emby/Jellyfin 新入库事件</small></div>
+        <label class="check" style="height:36px" data-switch-clickable="1"><span class="switch"><input type="checkbox" data-ch-event="emby_added" ${events.has('emby_added') ? 'checked' : ''}><span></span></span><span>推送Emby入库信息通知</span></label>
+      </div>
+
     </div>
   </details>`;
 }
 
 function openNotifyChannelTypePicker(onPick) {
-  const choices = NOTIFY_CHANNEL_TYPES.filter(([key]) => key !== 'auto');
+  const choices = NOTIFY_CHANNEL_TYPES;
   openModal({
     title: '添加通知渠道',
     subtitle: '选择通知方式后不可修改，如需更换请删除后重新添加',
@@ -841,6 +881,8 @@ function syncNotifyEditorType(editor, type) {
   if (wsBot) wsBot.hidden = type !== 'wecom_ws';
   if (trigger) trigger.hidden = type !== 'trigger';
   if (wecomMode) wecomMode.hidden = type !== 'wecom' && type !== 'wecom_app';
+  const autosave = editor.querySelector('[data-ch-autosave]');
+  if (autosave) autosave.hidden = !['telegram', 'wecom_app', 'wecom_ws'].includes(type);
   const templateSection = editor.querySelector('[data-ch-template-section]');
   if (templateSection) templateSection.hidden = type === 'trigger';
 }
@@ -867,6 +909,7 @@ function readNotifyChannelEditor(editor, base) {
     emoji_enabled: checked('emoji_enabled'),
     skip_no_change: checked('skip_no_change'),
     poster_enabled: checked('poster_enabled'),
+    autosave_enabled: checked('autosave_enabled'),
     hourly_enabled: hours.length > 0,
     hourly_hours: hours,
     telegram_api: value('telegram_api') || 'https://api.telegram.org',
@@ -995,14 +1038,7 @@ function openNotifyChannelEditor(index, draft = null) {
     },
   });
 }
-function notifyTriggerButton(ch, index) {
-  if (!ch || ch.type === 'trigger') return '';
-  const trigger = (state.notifyChannels || []).find(item => item && item.type === 'trigger' && item.enabled !== false);
-  const legacy = (state.config && state.config.notify && state.config.notify.trigger) || {};
-  if (!trigger && !(legacy.enabled && String(legacy.url || '').trim())) return '';
-  const label = (trigger && trigger.name) || '触发 Webhook';
-  return `<button class="btn btn-sm" type="button" data-row-trigger-webhook="${index}" title="手动触发 Webhook">${esc(label)}</button>`;
-}
+
 
 function renderNotifyChannelList() {
   const box = document.getElementById('notify-channel-list');
@@ -1014,7 +1050,7 @@ function renderNotifyChannelList() {
   box.innerHTML = state.notifyChannels.map((ch, index) => {
     return `<div class="notify-channel-row" data-index="${index}">
       <div class="notify-channel-row-main"><strong>${esc(ch.name || '未命名渠道')}</strong><small>${ch.enabled !== false ? '已启用' : '已停用'}</small></div>
-      <div class="notify-channel-row-actions"><button class="btn btn-sm" type="button" data-row-test="${index}">测试</button>${notifyTriggerButton(ch, index)}<button class="btn btn-sm btn-primary" type="button" data-row-edit="${index}">编辑</button><button class="btn btn-sm btn-ghost" type="button" data-row-delete="${index}">删除</button></div>
+      <div class="notify-channel-row-actions"><button class="btn btn-sm" type="button" data-row-test="${index}">测试</button><button class="btn btn-sm btn-primary" type="button" data-row-edit="${index}">编辑</button><button class="btn btn-sm btn-ghost" type="button" data-row-delete="${index}">删除</button></div>
     </div>`;
   }).join('');
   box.querySelectorAll('[data-row-edit]').forEach(button => button.addEventListener('click', () => openNotifyChannelEditor(Number(button.dataset.rowEdit))));
@@ -1029,18 +1065,6 @@ function renderNotifyChannelList() {
     }
     catch (err) { toast(err.message, 'error', 5200); }
     finally { setLoading(button, false); }
-  }));
-  box.querySelectorAll('[data-row-trigger-webhook]').forEach(button => button.addEventListener('click', async event => {
-    const target = event.currentTarget;
-    setLoading(target, true, '触发中');
-    try {
-      await api('/api/notify/trigger/test', { method: 'POST', body: {} });
-      toast('已手动触发 Webhook', 'success');
-    } catch (err) {
-      toast('触发 Webhook 失败：' + (err.message || '未知错误'), 'error', 5200);
-    } finally {
-      setLoading(target, false);
-    }
   }));
   box.querySelectorAll('[data-row-delete]').forEach(button => button.addEventListener('click', async () => {
     const index = Number(button.dataset.rowDelete);
@@ -1257,6 +1281,26 @@ function renderSettingsPage() {
       </section>
 
       <section class="card">
+        <div class="section-title"><span class="ico">${icon('play')}</span><div><h3>管理Emby</h3><p>管理 Emby/Jellyfin API 连接与入库推送</p></div><span style="margin-left:auto" class="badge ${(cfg.emby || {}).enabled ? 'badge-success' : ''}">${(cfg.emby || {}).enabled ? '已开启' : '未开启'}</span></div>
+        <div class="section-body">
+          <div class="section-subtitle">连接 Emby</div>
+          <div class="form-grid">
+            <label class="field span-2"><span>Emby/Jellyfin 服务器地址（可选）</span><div class="field-row"><input class="input mono" id="set-emby-server-url" value="${esc((cfg.emby || {}).server_url || '')}" placeholder="http://192.168.1.10:8096"><button class="btn btn-sm" type="button" id="emby-test-btn">测试连接</button></div><span class="hint" id="emby-test-result"></span><span class="hint">用于连接测试、Emby API 增强，以及自定义模板中的播放链接变量。</span></label>
+            <label class="field span-2"><span>Emby API 密钥（可选）</span><input class="input mono" id="set-emby-api-key" type="password" value="${esc((cfg.emby || {}).api_key || '')}" placeholder="用于连接测试和 Emby API 增强"><span class="hint">配置服务器地址和 API 密钥后，会用于连接测试和补全入库通知元数据；Webhook 入库通知仍可独立工作。</span></label>
+            <label class="field span-2"><span>允许 AI 调用 Emby 功能</span><span class="check" style="height:36px"><span class="switch"><input type="checkbox" id="set-emby-ai-enabled" ${(cfg.emby || {}).ai_enabled ? 'checked' : ''}><span></span></span><span>开启后 AI 助手可查询 Emby 媒体库、最近入库、影片/剧集详情和播放状态；只读，不会修改 Emby 内容</span></span></label>
+          </div>
+          <div class="section-subtitle" style="margin-top:16px">推送通知管理</div>
+          <label class="field"><span>启用 Emby 入库通知接收</span><span class="check" style="height:36px"><span class="switch"><input type="checkbox" id="set-emby-enabled" ${(cfg.emby || {}).enabled ? 'checked' : ''}><span></span></span><span>启用后会接收 Emby/Jellyfin 的 library.new / ItemAdded Webhook；不进行媒体库轮询</span></span></label>
+          <div class="form-grid">
+            <div class="field span-2"><span>Emby Webhook URL</span><div class="field-row"><code id="emby-webhook-url"></code><button class="btn btn-sm" type="button" id="emby-webhook-copy">复制</button></div><span class="hint">使用「服务与访问」中的访问令牌；Emby Webhooks 插件选择 Generic Destination / application/json，Jellyfin 选择 Generic Destination 并选择 Item Added。</span></div>
+            <label class="field"><span>剧集合并窗口（秒）</span><input class="input" id="set-emby-merge-window" type="number" min="0" max="3600" value="${Number((cfg.emby || {}).merge_window_seconds || 30)}"><span class="hint">同一部剧多集入库时合并通知</span></label>
+            <label class="field"><span>重复事件去重（秒）</span><input class="input" id="set-emby-dedupe-window" type="number" min="0" max="3600" value="${Number((cfg.emby || {}).dedupe_window_seconds || 60)}"><span class="hint">相同媒体身份在窗口内只处理一次</span></label>
+          </div>
+          <div class="notice">${icon('info')}<span>Emby 入库通知按通知渠道推送。请在各个通知渠道的编辑页底部打开「推送Emby入库信息通知」开关；未开启的渠道不会收到入库通知。</span></div>
+        </div>
+      </section>
+
+      <section class="card">
         <div class="section-title"><span class="ico">${icon('link')}</span><div><h3>网络代理</h3><p>HTTP / SOCKS5 代理与连通性测试</p></div></div>
         <div class="section-body">
               <label class="field span-2"><span>启用网络代理</span><span class="check" style="height:36px"><span class="switch"><input type="checkbox" id="set-proxy-enabled" ${cfg.proxy.enabled !== false ? 'checked' : ''}><span></span></span><span>关闭后站点代理和代理测试都不会使用这个代理</span></span></label>
@@ -1340,6 +1384,10 @@ function renderSettingsPage() {
             <label class="field"><span>离线文件夹</span>
               <div class="field-row"><input class="input" id="set-default-cid-name" readonly placeholder="使用 115 默认目录"><input type="hidden" id="set-default-cid" value="${esc((cfg.offline || {}).default_cid || '')}"><button class="btn btn-sm" type="button" id="set-default-cid-pick">${icon('folder')}选择</button></div>
               <span class="hint" id="set-default-cid-path">115 离线任务先下载到此文件夹</span>
+            </label>
+            <label class="field"><span>机器人转存文件夹</span>
+              <div class="field-row"><input class="input" id="set-bot-save-cid-name" readonly placeholder="未设置机器人转存文件夹"><input type="hidden" id="set-bot-save-cid" value="${esc((cfg.offline || {}).bot_save_cid || '')}"><button class="btn btn-sm" type="button" id="set-bot-save-cid-pick">${icon('folder')}选择</button></div>
+              <span class="hint" id="set-bot-save-cid-path">机器人自动识别的 BT、ed2k 和 115 分享链接会保存或离线到此文件夹</span>
             </label>
             <label class="field" id="set-final-cid-field" ${(cfg.offline || {}).dual_folder ? '' : 'style="display:none"'}>
               <span>保存文件夹 1</span>
@@ -1698,6 +1746,36 @@ function renderSettingsPage() {
       input.focus();
       toast('访问令牌已生成，请保存配置', 'success');
     });
+    const updateEmbyURL = () => {
+      const token = String((((state.config || {}).server || {}).access_token) || '');
+      const el = $('#emby-webhook-url');
+      if (el) el.textContent = token ? embyWebhookURL(token) : '未生成访问令牌';
+    };
+    updateEmbyURL();
+    $('#set-token')?.addEventListener('input', updateEmbyURL);
+    $('#emby-webhook-copy')?.addEventListener('click', () => {
+      const token = String((((state.config || {}).server || {}).access_token) || '');
+      if (!token) { toast('请先在服务与访问中生成访问令牌', 'error'); return; }
+      copyText(embyWebhookURL(token));
+    });
+    $('#emby-test-btn')?.addEventListener('click', async () => {
+      const button = $('#emby-test-btn');
+      const resultEl = $('#emby-test-result');
+      const serverURL = $('#set-emby-server-url')?.value?.trim() || '';
+      const apiKey = $('#set-emby-api-key')?.value?.trim() || '';
+      if (!serverURL) { toast('请先填写 Emby/Jellyfin 服务器地址', 'error'); return; }
+      setLoading(button, true, '测试中');
+      if (resultEl) resultEl.textContent = '正在连接…';
+      try {
+        const result = await api('/api/emby/test', { method: 'POST', body: { server_url: serverURL, api_key: apiKey } });
+        const details = [result.product_name || result.server_name, result.version, result.latency_ms != null ? result.latency_ms + ' ms' : '', result.authenticated ? 'API 密钥有效' : '未验证 API 密钥'].filter(Boolean).join(' · ');
+        if (resultEl) resultEl.textContent = '连接成功：' + details;
+        toast('Emby/Jellyfin 连接成功', 'success');
+      } catch (err) {
+        if (resultEl) resultEl.textContent = '连接失败：' + (err.message || '未知错误');
+        toast(err.message || '连接失败', 'error', 5200);
+      } finally { setLoading(button, false); }
+    });
     $('#logout-btn').addEventListener('click', logout);
     $('#trigger-webhook-test')?.addEventListener('click', async () => {
       try {
@@ -1757,6 +1835,14 @@ function renderSettingsPage() {
         $('#set-default-cid-path').textContent = path;
         markDirty();
       }, '选择默认离线目录');
+    });
+    $('#set-bot-save-cid-pick')?.addEventListener('click', () => {
+      openFolderPicker(({ cid, path }) => {
+        $('#set-bot-save-cid').value = cid;
+        $('#set-bot-save-cid-name').value = path.split('/').filter(Boolean).pop() || path;
+        $('#set-bot-save-cid-path').textContent = path;
+        markDirty();
+      }, '选择机器人转存文件夹');
     });
     const washNow = $('#lab-wash-now');
     if (washNow) washNow.addEventListener('click', openWashPreview);
@@ -1926,6 +2012,7 @@ function syncSitesFromDom() {
 async function hydrateFolderNames() {
   const entries = [
     ['set-default-cid', 'set-default-cid-name', 'set-default-cid-path', '使用 115 默认目录'],
+    ['set-bot-save-cid', 'set-bot-save-cid-name', 'set-bot-save-cid-path', '未设置机器人转存文件夹'],
     ['set-final-cid', 'set-final-cid-name', 'set-final-cid-path', '未设置保存文件夹'],
     ['set-final-cid2', 'set-final-cid2-name', 'set-final-cid2-path', '未设置保存文件夹 2'],
   ];
@@ -2069,6 +2156,14 @@ function collectSettings() {
   cfg.server.auth_password = $('#set-auth-password').value;
   cfg.server.login_max_attempts = Number($('#set-login-max').value || 5);
   cfg.server.login_whitelist = $('#set-login-whitelist').value.split(/[\n,，\s]+/).map(v => v.trim()).filter(Boolean);
+  cfg.emby = {
+    enabled: $('#set-emby-enabled').checked,
+    api_key: $('#set-emby-api-key').value.trim(),
+    ai_enabled: $('#set-emby-ai-enabled').checked,
+    server_url: $('#set-emby-server-url').value.trim(),
+    merge_window_seconds: Number($('#set-emby-merge-window').value || 30),
+    dedupe_window_seconds: Number($('#set-emby-dedupe-window').value || 60),
+  };
   cfg.database.path = $('#set-db').value.trim();
   cfg.p115.disable_cache = $('#set-disable-cache').checked;
   cfg.p115.chunk_delay = Number($('#set-chunk-delay').value || 0);
@@ -2113,6 +2208,7 @@ function collectSettings() {
   };
   cfg.offline = {
     default_cid: $('#set-default-cid').value.trim(),
+    bot_save_cid: $('#set-bot-save-cid').value.trim(),
     default_savepath: '',
     global_exclude: [...(state.globalExcludes || [])],
     skip_x5: $('#set-skip-x5').checked,

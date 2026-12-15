@@ -51,8 +51,11 @@ func TestWeComNotificationReportsAPIError(t *testing.T) {
 }
 
 func TestWeComAutoDetection(t *testing.T) {
-	if !isWeComNotifier(config.NotifyConfig{Webhook: "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=abc"}) {
-		t.Fatal("expected wecom URL auto-detection")
+	if isWeComNotifier(config.NotifyConfig{Webhook: "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=abc"}) {
+		t.Fatal("auto detection was removed; type must be explicit")
+	}
+	if !isWeComNotifier(config.NotifyConfig{Type: "wecom", Webhook: "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=abc"}) {
+		t.Fatal("explicit wecom type should use WeCom notifier")
 	}
 	if isWeComNotifier(config.NotifyConfig{Webhook: "https://example.com/hook"}) {
 		t.Fatal("generic URL should not be wecom")

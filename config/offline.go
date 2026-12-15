@@ -19,6 +19,7 @@ const (
 // OfflineConfig holds defaults applied to every RSS subscription.
 type OfflineConfig struct {
 	DefaultCid           string
+	BotSaveCid           string
 	DefaultSavePath      string
 	GlobalExclude        []string
 	SkipX5               bool
@@ -76,7 +77,7 @@ type TriggerWebhookConfig struct {
 type NotifyConfig struct {
 	Channels []NotifyChannel
 
-	Type                   string // auto | generic | wecom
+	Type                   string // generic | wecom
 	Webhook                string
 	Content                []string // summary | details | errors | time
 	Events                 []string // run | added | completed | failed | idle | hourly | wash
@@ -98,7 +99,7 @@ type NotifyChannel struct {
 	ID                   string
 	Name                 string
 	Enabled              bool
-	Type                 string // auto | generic | wecom | telegram
+	Type                 string // generic | wecom | wecom_app | wecom_ws | telegram | trigger
 	Webhook              string
 	Content              []string
 	Events               []string
@@ -112,6 +113,7 @@ type NotifyChannel struct {
 	EmojiEnabled         bool
 	SkipNoChange         bool
 	PosterEnabled        bool
+	AutoSaveEnabled      bool
 	HourlyEnabled        bool
 	HourlyHours          []int
 	TelegramAPI          string
@@ -368,7 +370,7 @@ func DefaultAutoConfig() AutoConfig {
 // DefaultNotifyConfig returns the default notification configuration.
 func DefaultNotifyConfig() NotifyConfig {
 	return NotifyConfig{
-		Type:         "auto",
+		Type:         "generic",
 		Content:      DefaultNotifyContent(),
 		EmojiEnabled: true,
 		Events:       DefaultNotifyEvents(),
@@ -461,7 +463,7 @@ func DefaultNotifyEvents() []string {
 }
 
 func normalizeNotifyEvents(values []string) []string {
-	allowed := map[string]bool{"run": true, "added": true, "completed": true, "renamed": true, "moved": true, "failed": true, "backup": true, "idle": true, "hourly": true, "wash": true}
+	allowed := map[string]bool{"run": true, "added": true, "completed": true, "renamed": true, "moved": true, "failed": true, "backup": true, "idle": true, "hourly": true, "wash": true, "emby_added": true}
 	seen := map[string]bool{}
 	result := make([]string, 0, len(values))
 	for _, value := range values {

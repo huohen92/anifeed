@@ -223,12 +223,15 @@ func (s *Server) handleAIAction(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) aiSystemPrompt(aiCfg *config.AIConfig) string {
 	context := s.aiContextJSON()
+	embyTools := ""
+	if cfg := s.configSnapshot(); cfg != nil && cfg.Emby.AIEnabled && strings.TrimSpace(cfg.Emby.ServerURL) != "" && strings.TrimSpace(cfg.Emby.APIKey) != "" {
+		embyTools = "\n当前已允许调用 Emby 只读查询工具：emby_list_libraries、emby_list_recent、emby_search_items、emby_get_item、emby_get_playback。只能读取，不能修改 Emby 内容。\n"
+	}
 	return `你是 AniFeed 的运维助手。AniFeed 是 RSS 自动离线到 115 网盘的动漫管理工具。
 你可以回答查询问题，也可以通过工具执行受控的应用操作。可以分多步查询，但不要重复调用相同工具或读取相同数据；拿到足够信息后直接回答。只能根据数据和工具结果回答，不要编造。不要尝试执行操作系统 Shell 命令。
 禁止输出 Cookie、API Key、密码、Webhook、115 会话等敏感信息。
 需要修改、删除、启用、停用订阅时，必须调用提供的工具；不要声称已经执行，系统会要求用户二次确认。
-当前权限：` + aiCfg.Permission + `（readonly=只读，full=完整权限但修改仍需二次确认）。
-
+当前权限：` + aiCfg.Permission + `（readonly=只读，full=完整权限但修改仍需二次确认）。` + embyTools + `
 当前数据摘要：
 ` + context
 }
@@ -279,7 +282,7 @@ func (s *Server) callAI(ctx context.Context, cfg *config.AIConfig, messages []ai
 		"temperature": 0.2,
 	}
 	if allowTools {
-		body["tools"] = aiTools()
+		body["tools"] = s.aiTools()
 		body["tool_choice"] = "auto"
 	}
 	data, _ := json.Marshal(body)
@@ -312,8 +315,8 @@ func (s *Server) callAI(ctx context.Context, cfg *config.AIConfig, messages []ai
 	return parsed.Choices[0].Message, nil
 }
 
-func aiTools() []map[string]any {
-	return []map[string]any{
+func (s *Server) aiTools() []map[string]any {
+	tools := []map[string]any{
 		aiTool("list_feeds", "列出所有订阅及其启用状态、总集数、偏移和备用 RSS 数量", map[string]any{}),
 		aiTool("get_feed", "读取单个订阅的详细配置（敏感字段不会返回）", map[string]any{"name": map[string]any{"type": "string"}}, "name"),
 		aiTool("get_status", "获取 AniFeed 当前运行状态摘要", map[string]any{}),
@@ -349,6 +352,10 @@ func aiTools() []map[string]any {
 		}, "name"),
 		aiTool("update_settings", "修改应用设置；需要用户二次确认。settings 支持 auto_enabled、auto_interval_minutes、notify_webhook、notify_events、notify_idle_enabled、notify_idle_days、notify_hourly_enabled、notify_hourly_hours、proxy_enabled、proxy_type、proxy_url、proxy_username、proxy_password、bgm_api、rename_enabled、rename_template、rename_season、rename_offset、lab_auto_backup、lab_auto_backup_idle、lab_auto_offset", map[string]any{"settings": map[string]any{"type": "object", "additionalProperties": true}}, "settings"),
 	}
+	if cfg := s.configSnapshot(); cfg != nil && cfg.Emby.AIEnabled {
+		tools = append(tools, embyAITools()...)
+	}
+	return tools
 }
 
 func aiTool(name, description string, props map[string]any, required ...string) map[string]any {
@@ -440,6 +447,11 @@ func (s *Server) runAIReadTool(name, rawArgs string) (any, error) {
 			out = append(out, map[string]any{"name": tasks[i].Name, "state": taskState(&tasks[i]), "percent": tasks[i].Percent})
 		}
 		return out, nil
+	case "emby_list_libraries", "emby_list_recent", "emby_search_items", "emby_get_item", "emby_get_playback":
+		if cfg == nil || !cfg.Emby.AIEnabled || strings.TrimSpace(cfg.Emby.ServerURL) == "" || strings.TrimSpace(cfg.Emby.APIKey) == "" {
+			return nil, fmt.Errorf("尚未允许 AI 调用 Emby 功能，或未配置 Emby API 密钥")
+		}
+		return s.runEmbyAITool(name, args, cfg)
 	case "list_history":
 		st, err := store.NewWithPath(s.databasePath())
 		if err != nil {

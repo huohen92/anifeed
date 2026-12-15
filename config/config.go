@@ -98,6 +98,7 @@ type Config struct {
 	Notify       NotifyConfig
 	AI           AIConfig
 	Telegram     TelegramConfig
+	Emby         EmbyConfig
 	Lab          LabConfig
 	Downloaders  DownloadersConfig
 	RSS          map[string][]RssConfig // Keyed by site host
@@ -146,6 +147,16 @@ type TelegramConfig struct {
 	API            string
 	AllowedChatIDs []string
 	UseAI          bool
+}
+
+// EmbyConfig controls Emby/Jellyfin library.new webhook notifications.
+type EmbyConfig struct {
+	Enabled             bool
+	APIKey              string
+	ServerURL           string
+	AIEnabled           bool
+	MergeWindowSeconds  int
+	DedupeWindowSeconds int
 }
 
 type AIConfig struct {
@@ -444,6 +455,7 @@ func Resolve(cli CLIParams, toml *TOMLConfig, tomlPath string, legacy *LegacyCon
 		}
 		// [offline]
 		cfg.Offline.DefaultCid = toml.Offline.DefaultCid
+		cfg.Offline.BotSaveCid = toml.Offline.BotSaveCid
 		cfg.Offline.DefaultSavePath = toml.Offline.DefaultSavePath
 		cfg.Downloaders.Primary115 = DownloaderConfig{
 			Enabled: true, OfflineCid: toml.Downloader.Primary115.OfflineCid,
@@ -548,7 +560,7 @@ func Resolve(cli CLIParams, toml *TOMLConfig, tomlPath string, legacy *LegacyCon
 		// [notify]
 		cfg.Notify.Type = toml.Notify.Type
 		if strings.TrimSpace(cfg.Notify.Type) == "" {
-			cfg.Notify.Type = "auto"
+			cfg.Notify.Type = "generic"
 		}
 		cfg.Notify.Webhook = toml.Notify.Webhook
 		if len(toml.Notify.Content) > 0 {
@@ -585,7 +597,8 @@ func Resolve(cli CLIParams, toml *TOMLConfig, tomlPath string, legacy *LegacyCon
 					TemplateTelegram: c.TemplateTelegram, TemplateWeComApp: c.TemplateWeComApp,
 					EmojiEnabled: c.EmojiEnabled, SkipNoChange: c.SkipNoChange, PosterEnabled: c.PosterEnabled,
 					HourlyEnabled: c.HourlyEnabled, HourlyHours: normalizeHours(c.HourlyHours),
-					TelegramAPI: c.TelegramAPI, TelegramToken: c.TelegramToken,
+					AutoSaveEnabled: c.AutoSaveEnabled,
+					TelegramAPI:     c.TelegramAPI, TelegramToken: c.TelegramToken,
 					TelegramChatIDs: chatIDs, TelegramUseAI: c.TelegramUseAI, TelegramBot: c.TelegramBot,
 					WeComMode: c.WeComMode, WeComAppBaseURL: c.WeComAppBaseURL, WeComAppCorpID: c.WeComAppCorpID,
 					WeComAppAgentID: c.WeComAppAgentID, WeComAppSecret: c.WeComAppSecret, WeComAppToUser: c.WeComAppToUser, WeComCallbackEnabled: c.WeComCallbackEnabled, WeComCallbackToken: c.WeComCallbackToken, WeComCallbackAESKey: c.WeComCallbackAESKey, WeComUseAI: c.WeComUseAI, WeComAIThinking: c.WeComAIThinking, WeComMenu: c.WeComMenu, WeComBotID: c.WeComBotID, WeComBotSecret: c.WeComBotSecret, WeComBotChatIDs: append([]string(nil), c.WeComBotChatIDs...), WeComBotWSURL: c.WeComBotWSURL,
@@ -733,6 +746,17 @@ func Resolve(cli CLIParams, toml *TOMLConfig, tomlPath string, legacy *LegacyCon
 		}
 		if hasTelegramChannel && !cfg.Telegram.Enabled {
 			cfg.Telegram.Enabled = false
+		}
+		cfg.Emby = EmbyConfig{
+			Enabled: toml.Emby.Enabled, APIKey: strings.TrimSpace(toml.Emby.APIKey),
+			ServerURL: strings.TrimSpace(toml.Emby.ServerURL), AIEnabled: toml.Emby.AIEnabled,
+			MergeWindowSeconds: toml.Emby.MergeWindowSeconds, DedupeWindowSeconds: toml.Emby.DedupeWindowSeconds,
+		}
+		if cfg.Emby.MergeWindowSeconds <= 0 {
+			cfg.Emby.MergeWindowSeconds = 30
+		}
+		if cfg.Emby.DedupeWindowSeconds <= 0 {
+			cfg.Emby.DedupeWindowSeconds = 60
 		}
 		cfg.AI = AIConfig{
 			Enabled: toml.AI.Enabled, Provider: strings.TrimSpace(toml.AI.Provider),

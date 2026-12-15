@@ -344,14 +344,9 @@ func isWeComNotifier(cfg config.NotifyConfig) bool {
 	switch strings.ToLower(strings.TrimSpace(cfg.Type)) {
 	case "wecom":
 		return true
-	case "generic":
+	default:
 		return false
 	}
-	u, err := url.Parse(cfg.Webhook)
-	if err != nil {
-		return false
-	}
-	return strings.EqualFold(u.Hostname(), "qyapi.weixin.qq.com") && strings.Contains(u.Path, "/cgi-bin/webhook/send")
 }
 
 func notificationText(cfg config.NotifyConfig, payload notifyPayload) string {

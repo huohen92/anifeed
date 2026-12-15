@@ -215,3 +215,10 @@ func TestTelegramCallbackEditsOriginalCard(t *testing.T) {
 		t.Fatalf("edited=%v sent=%v", edited, sent)
 	}
 }
+
+func TestRedactTelegramToken(t *testing.T) {
+	got := redactTelegramToken("Post https://example/bot123:ABC/getUpdates: dial tcp", "123:ABC")
+	if strings.Contains(got, "123:ABC") || !strings.Contains(got, "***") {
+		t.Fatalf("token was not redacted: %s", got)
+	}
+}

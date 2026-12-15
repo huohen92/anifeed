@@ -185,7 +185,7 @@ func (s *Server) withAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		enabled, username, hash, _ := s.authConfig()
 		path := r.URL.Path
-		if strings.HasPrefix(path, "/api/auth/") || path == "/api/health" || path == "/api/session/logout" || strings.HasPrefix(path, "/api/v1/message/") {
+		if strings.HasPrefix(path, "/api/auth/") || path == "/api/health" || path == "/api/session/logout" || strings.HasPrefix(path, "/api/v1/message/") || path == "/api/v1/emby/webhook" {
 			next.ServeHTTP(w, r)
 			return
 		}

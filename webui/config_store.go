@@ -63,6 +63,7 @@ type EditableSubscription struct {
 // EditableOffline holds defaults applied to every offline task.
 type EditableOffline struct {
 	DefaultCid           string   `json:"default_cid"`
+	BotSaveCid           string   `json:"bot_save_cid"`
 	DefaultSavePath      string   `json:"default_savepath"`
 	GlobalExclude        []string `json:"global_exclude"`
 	SkipX5               bool     `json:"skip_x5"`
@@ -143,6 +144,7 @@ type EditableNotifyChannel struct {
 	EmojiEnabled         bool     `json:"emoji_enabled"`
 	SkipNoChange         bool     `json:"skip_no_change"`
 	PosterEnabled        bool     `json:"poster_enabled"`
+	AutoSaveEnabled      bool     `json:"autosave_enabled"`
 	HourlyEnabled        bool     `json:"hourly_enabled"`
 	HourlyHours          []int    `json:"hourly_hours"`
 	TelegramAPI          string   `json:"telegram_api"`
@@ -231,6 +233,15 @@ type EditableTelegram struct {
 	API            string   `json:"api"`
 	AllowedChatIDs []string `json:"allowed_chat_ids"`
 	UseAI          bool     `json:"use_ai"`
+}
+
+type EditableEmby struct {
+	Enabled             bool   `json:"enabled"`
+	APIKey              string `json:"api_key"`
+	AIEnabled           bool   `json:"ai_enabled"`
+	ServerURL           string `json:"server_url"`
+	MergeWindowSeconds  int    `json:"merge_window_seconds"`
+	DedupeWindowSeconds int    `json:"dedupe_window_seconds"`
 }
 
 type EditableAI struct {
@@ -324,6 +335,7 @@ type EditableConfig struct {
 	Auto         EditableAuto            `json:"auto"`
 	Notify       EditableNotify          `json:"notify"`
 	AI           EditableAI              `json:"ai"`
+	Emby         EditableEmby            `json:"emby"`
 	Telegram     EditableTelegram        `json:"telegram"`
 	Lab          EditableLab             `json:"lab"`
 	Downloader   EditableDownloaders     `json:"downloader"`
@@ -394,6 +406,7 @@ func (s *Server) loadEditable() (*ConfigResponse, error) {
 		},
 		Offline: EditableOffline{
 			DefaultCid:           cfg.Offline.DefaultCid,
+			BotSaveCid:           cfg.Offline.BotSaveCid,
 			DefaultSavePath:      cfg.Offline.DefaultSavePath,
 			GlobalExclude:        append([]string{}, cfg.Offline.GlobalExclude...),
 			SkipX5:               cfg.Offline.SkipX5,
@@ -478,6 +491,10 @@ func (s *Server) loadEditable() (*ConfigResponse, error) {
 			AutoOffsetSamples:    cfg.Lab.AutoOffsetSamples,
 			AutoApplyRules:       cfg.Lab.AutoApplyRules,
 			HideHints:            cfg.Lab.HideHints,
+		},
+		Emby: EditableEmby{
+			Enabled: cfg.Emby.Enabled, APIKey: cfg.Emby.APIKey, AIEnabled: cfg.Emby.AIEnabled, ServerURL: cfg.Emby.ServerURL,
+			MergeWindowSeconds: cfg.Emby.MergeWindowSeconds, DedupeWindowSeconds: cfg.Emby.DedupeWindowSeconds,
 		},
 		AI: EditableAI{
 			Enabled: cfg.AI.Enabled, Provider: cfg.AI.Provider, BaseURL: cfg.AI.BaseURL,
@@ -717,6 +734,16 @@ func (s *Server) saveEditable(ec *EditableConfig) (*ConfigResponse, error) {
 	return resp, nil
 }
 
+func normalizeWindow(value, fallback int) int {
+	if value <= 0 {
+		return fallback
+	}
+	if value > 3600 {
+		return 3600
+	}
+	return value
+}
+
 // buildTOMLConfig validates and converts the editable form into TOML config.
 func buildTOMLConfig(ec *EditableConfig, configPath string) (*config.TOMLConfig, string, error) {
 	dir := filepath.Dir(configPath)
@@ -798,9 +825,9 @@ func buildTOMLConfig(ec *EditableConfig, configPath string) (*config.TOMLConfig,
 		return nil, "", fmt.Errorf("下载超时时间必须在 1-10080 分钟之间")
 	}
 	switch strings.ToLower(strings.TrimSpace(ec.Notify.Type)) {
-	case "", "auto", "generic", "wecom":
+	case "", "generic", "wecom", "wecom_app", "wecom_ws", "telegram", "trigger":
 	default:
-		return nil, "", fmt.Errorf("通知方式必须是 auto、generic 或 wecom")
+		return nil, "", fmt.Errorf("通知方式必须是 generic、wecom、wecom_app、wecom_ws、telegram 或 trigger")
 	}
 	if ec.Offline.DualFolder && strings.TrimSpace(ec.Offline.FinalCid) == "" {
 		return nil, "", fmt.Errorf("启用「离线后转移到保存文件夹」时必须选择默认保存文件夹")
@@ -914,6 +941,7 @@ func buildTOMLConfig(ec *EditableConfig, configPath string) (*config.TOMLConfig,
 		},
 		Offline: config.TOMLOfflineConfig{
 			DefaultCid:           strings.TrimSpace(ec.Offline.DefaultCid),
+			BotSaveCid:           strings.TrimSpace(ec.Offline.BotSaveCid),
 			DefaultSavePath:      strings.TrimSpace(ec.Offline.DefaultSavePath),
 			GlobalExclude:        nonEmptyRules(ec.Offline.GlobalExclude),
 			SkipX5:               ec.Offline.SkipX5,
@@ -984,6 +1012,10 @@ func buildTOMLConfig(ec *EditableConfig, configPath string) (*config.TOMLConfig,
 				Headers: ec.Notify.Trigger.Headers, ContentType: stringOrDefault(ec.Notify.Trigger.ContentType, "application/json"),
 				Body: ec.Notify.Trigger.Body, Events: normalizeEditableEvents(ec.Notify.Trigger.Events), TimeoutSeconds: timeoutOrDefault(ec.Notify.Trigger.TimeoutSeconds, 10),
 			},
+		},
+		Emby: config.TOMLEmbyConfig{
+			Enabled: ec.Emby.Enabled, APIKey: strings.TrimSpace(ec.Emby.APIKey), AIEnabled: ec.Emby.AIEnabled, ServerURL: strings.TrimSpace(ec.Emby.ServerURL),
+			MergeWindowSeconds: normalizeWindow(ec.Emby.MergeWindowSeconds, 30), DedupeWindowSeconds: normalizeWindow(ec.Emby.DedupeWindowSeconds, 60),
 		},
 		AI: config.TOMLAIConfig{
 			Enabled: ec.AI.Enabled, Provider: strings.TrimSpace(ec.AI.Provider),
@@ -1293,7 +1325,7 @@ func normalizeEditableHours(values []int) []int {
 }
 
 func normalizeEditableEvents(values []string) []string {
-	allowed := map[string]bool{"run": true, "added": true, "completed": true, "renamed": true, "moved": true, "failed": true, "backup": true, "idle": true, "hourly": true, "wash": true}
+	allowed := map[string]bool{"run": true, "added": true, "completed": true, "renamed": true, "moved": true, "failed": true, "backup": true, "idle": true, "hourly": true, "wash": true, "emby_added": true}
 	seen := map[string]bool{}
 	result := make([]string, 0, len(values))
 	for _, value := range values {
@@ -1372,7 +1404,7 @@ func editableNotifyChannels(channels []config.NotifyChannel) []EditableNotifyCha
 			IdleEnabled: ch.IdleEnabled, IdleDays: ch.IdleDays, Template: ch.Template,
 			TemplateWebhook: ch.TemplateWebhook, TemplateWeCom: ch.TemplateWeCom,
 			TemplateTelegram: ch.TemplateTelegram, TemplateWeComApp: ch.TemplateWeComApp,
-			EmojiEnabled: ch.EmojiEnabled, SkipNoChange: ch.SkipNoChange, PosterEnabled: ch.PosterEnabled,
+			EmojiEnabled: ch.EmojiEnabled, SkipNoChange: ch.SkipNoChange, PosterEnabled: ch.PosterEnabled, AutoSaveEnabled: ch.AutoSaveEnabled,
 			HourlyEnabled: ch.HourlyEnabled, HourlyHours: append([]int(nil), ch.HourlyHours...),
 			TelegramAPI: ch.TelegramAPI, TelegramToken: ch.TelegramToken,
 			TelegramChatIDs: strings.Join(ch.TelegramChatIDs, ", "), TelegramUseAI: ch.TelegramUseAI,
@@ -1408,7 +1440,7 @@ func editableToTOMLChannels(channels []EditableNotifyChannel) []config.TOMLNotif
 			IdleEnabled: ch.IdleEnabled, IdleDays: ch.IdleDays, Template: ch.Template,
 			TemplateWebhook: ch.TemplateWebhook, TemplateWeCom: ch.TemplateWeCom,
 			TemplateTelegram: ch.TemplateTelegram, TemplateWeComApp: ch.TemplateWeComApp,
-			EmojiEnabled: ch.EmojiEnabled, SkipNoChange: ch.SkipNoChange, PosterEnabled: ch.PosterEnabled,
+			EmojiEnabled: ch.EmojiEnabled, SkipNoChange: ch.SkipNoChange, PosterEnabled: ch.PosterEnabled, AutoSaveEnabled: ch.AutoSaveEnabled,
 			HourlyEnabled: ch.HourlyEnabled, HourlyHours: normalizeEditableHours(ch.HourlyHours),
 			TelegramAPI: strings.TrimSpace(ch.TelegramAPI), TelegramToken: strings.TrimSpace(ch.TelegramToken),
 			TelegramChatIDs: chatIDs, TelegramUseAI: ch.TelegramUseAI, TelegramBot: ch.TelegramBot, WeComMode: ch.WeComMode,

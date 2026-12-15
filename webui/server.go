@@ -102,6 +102,13 @@ type Server struct {
 	wecomAIHistory     map[string][]aiMessage
 	wecomBotMu         sync.Mutex
 	wecomBotRuntimes   map[string]*wecomBotRuntime
+	embyMu             sync.Mutex
+	embyQueue          chan embyEvent
+	embyPending        map[string]*embyBatch
+	embyDedup          map[string]time.Time
+	embyAPIMu          sync.Mutex
+	embyAPICacheKey    string
+	embyAPIUserCache   string
 	startedAt          time.Time
 	httpSrv            *http.Server
 	versionText        string
@@ -134,6 +141,9 @@ func New(cfg *config.Config, source *config.ConfigSource) *Server {
 		telegramHistory:  make(map[int64][]aiMessage),
 		wecomAIHistory:   make(map[string][]aiMessage),
 		wecomBotRuntimes: make(map[string]*wecomBotRuntime),
+		embyQueue:        make(chan embyEvent, embyQueueSize),
+		embyPending:      make(map[string]*embyBatch),
+		embyDedup:        make(map[string]time.Time),
 		telegramWake:     make(chan struct{}),
 		startedAt:        time.Now(),
 		versionText:      version.Version,
@@ -224,6 +234,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/theme/upload", s.handleThemeUpload)
 	mux.HandleFunc("/wecom/callback", s.handleWeComCallback)
 	mux.HandleFunc("/api/v1/message/", s.handleWeComCallback)
+	mux.HandleFunc("/api/v1/emby/webhook", s.handleEmbyWebhook)
+	mux.HandleFunc("POST /api/emby/test", s.handleEmbyTest)
 	mux.HandleFunc("/api/theme/image", s.handleThemeImage)
 	mux.HandleFunc("/api/theme/image/delete", s.handleThemeDelete)
 	mux.HandleFunc("/api/theme/proxy", s.handleThemeProxy)
@@ -272,6 +284,8 @@ func (s *Server) Start(ctx context.Context) error {
 	go s.startHourlyNotifyLoop(ctx)
 	go s.startTelegramLoop(ctx)
 	go s.startWeComBotSupervisor(ctx)
+	go s.startEmbyBatchLoop(ctx)
+	go s.startEmbyWorker(ctx)
 	go s.startWashScheduleLoop(ctx)
 	go func() {
 		s.cleanupOrphanPosters()
@@ -537,7 +551,7 @@ func (s *Server) withSecurity(next http.Handler) http.Handler {
 
 		path := r.URL.Path
 		protected := (path == "/add" || strings.HasPrefix(path, "/api/")) && !strings.HasPrefix(path, "/api/auth/") && path != "/api/session/logout"
-		if protected && path != "/api/health" && path != "/api/theme/proxy" && !strings.HasPrefix(path, "/api/v1/message/") && !(r.Method == http.MethodGet && path == "/api/feeds/poster") {
+		if protected && path != "/api/health" && path != "/api/theme/proxy" && !strings.HasPrefix(path, "/api/v1/message/") && path != "/api/v1/emby/webhook" && !(r.Method == http.MethodGet && path == "/api/feeds/poster") {
 			if token := s.accessToken(); token != "" && !tokenMatches(token, r) && !s.authSessionValid(r) {
 				w.Header().Set("WWW-Authenticate", "X-Access-Token")
 				writeAPIErrorCode(w, http.StatusUnauthorized, "需要访问令牌", "token_required")

@@ -59,7 +59,7 @@ interval_minutes = 30
 run_on_start = false
 
 [notify]
-type = "auto"
+type = "generic"
 webhook = ""
 events = ["run", "added", "completed", "renamed", "moved", "failed", "backup", "idle", "hourly", "wash"]
 on_success = true
@@ -159,9 +159,19 @@ TZ=Asia/Shanghai
 115 Cookies
 AI API Key
 Telegram Bot Token
-Webhook Token
+Emby API 密钥（可选）
 代理密码
 ```
+
+## 机器人转存
+
+`[offline]` 中的 `bot_save_cid` 用于机器人自动识别链接后的转存/离线目标文件夹。
+
+```toml
+bot_save_cid = "bot-folder-cid"
+```
+
+通知渠道的 `autosave_enabled` 控制是否开启机器人链接识别自动转存，仅对 Telegram、企业微信应用和企业微信智能机器人有效。
 
 ## 通知渠道
 
@@ -243,3 +253,16 @@ trigger_body = "{...}"
 ```
 
 触发 Webhook 也作为通知渠道之一保存；配置后 Web UI 和其他机器人渠道会显示手动触发按钮。
+
+## 管理Emby
+
+```toml
+[emby]
+enabled = true
+api_key = ""
+server_url = "http://192.168.1.10:8096"
+merge_window_seconds = 30
+dedupe_window_seconds = 60
+```
+
+Webhook 地址为 `/api/v1/emby/webhook?token=...`，使用全局 `server.access_token`。`api_key` 用于连接测试和 Emby API 增强（补全入库通知元数据）；不填写时，入库通知仍使用 Webhook 载荷和 TMDB 数据。

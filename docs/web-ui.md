@@ -262,7 +262,6 @@ AniFeed 的 Web UI 与 CLI 共用同一套配置和数据库。启动：
 
 运行结束后，如果配置了 `notify.webhook`，会发送纯文本通知：
 
-- **自动识别**：企业微信机器人地址使用 `msgtype=text`；其他地址按通用 Webhook 发送 `text/plain`
 - **企业微信机器人**：发送 text 消息，检查返回 `errcode`
 - **通用 Webhook**：body 为纯文本，不再发送 JSON
 - **推送内容**：可勾选运行摘要、订阅明细、错误信息、时间

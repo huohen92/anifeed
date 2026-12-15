@@ -187,6 +187,12 @@ func (s *Server) handleWeComCallbackText(cfg *config.Config, channel config.Noti
 			return
 		}
 	}
+	if reply, handled := s.handleBotAutoSave(cfg, channel, text); handled {
+		if err := s.sendWeComAppText(channel, reply); err != nil {
+			log.Printf("[wecom] 自动转存回复失败: %v", err)
+		}
+		return
+	}
 	reply, handled := s.wecomCommandReply(cfg, channel, message)
 	if !handled {
 		if channel.WeComUseAI {

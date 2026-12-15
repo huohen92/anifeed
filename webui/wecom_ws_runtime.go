@@ -382,6 +382,12 @@ func (s *Server) handleWeComBotIncoming(ctx context.Context, rt *wecomBotRuntime
 		default:
 			if strings.TrimSpace(incoming.Event.EventKey) != "" {
 				message := wecomCallbackMessage{FromUserName: incoming.From.UserID, MsgType: "text", Content: strings.TrimSpace(incoming.Event.EventKey)}
+				if reply, handled := s.handleBotAutoSave(cfg, channel, message.Content); handled {
+					if reply != "" {
+						_ = rt.replyStream(ctx, reqID, wecomWSReqID("stream"), reply, true)
+					}
+					return
+				}
 				reply, handled := s.wecomCommandReply(cfg, channel, message)
 				if handled && reply != "" {
 					_ = rt.replyStream(ctx, reqID, wecomWSReqID("stream"), reply, true)
@@ -397,6 +403,12 @@ func (s *Server) handleWeComBotIncoming(ctx context.Context, rt *wecomBotRuntime
 	}
 	if strings.TrimSpace(incoming.MsgType) != "text" {
 		_ = rt.replyStream(ctx, reqID, wecomWSReqID("stream"), "目前仅支持文字消息。发送 /help 查看命令。", true)
+		return
+	}
+	if reply, handled := s.handleBotAutoSave(cfg, channel, message.Content); handled {
+		if reply != "" {
+			_ = rt.replyStream(ctx, reqID, wecomWSReqID("stream"), reply, true)
+		}
 		return
 	}
 	reply, handled := s.wecomCommandReply(cfg, channel, message)
