@@ -4,7 +4,7 @@ AniFeed 提供原生 FPK，应用包名为 `anifeed`，不需要 Docker。
 
 ## 安装
 
-在飞牛应用中心手动安装签名 FPK，或通过开发者中心安装。默认 Web UI 账号和密码均为 `admin`，首次打开后请尽快修改密码。安装后：
+在飞牛应用中心手动安装签名 FPK，或通过开发者中心安装。发布 FPK 使用 fnOS 开发者证书签名，包内包含 `META-INF/signature.json` 和 `META-INF/developer.crt`。默认 Web UI 账号和密码均为 `admin`，首次打开后请尽快修改密码。安装后：
 
 ```text
 应用端口：8115
