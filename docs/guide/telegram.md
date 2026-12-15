@@ -28,7 +28,7 @@ Telegram API 地址
 https://api.telegram.org
 ```
 
-可以改成自建 Bot API 或反向代理。
+可以改成自建 Bot API 或反向代理。如果存在多个 Telegram 渠道，机器人长轮询使用第一个已启用且开启「启用机器人功能」的渠道所填写的 API 地址；各渠道的通知发送仍按各自 API 地址执行。
 
 ## 获取 Chat ID
 
@@ -60,9 +60,10 @@ https://api.telegram.org
 /settings   设置摘要
 /clear      清空 AI 上下文
 /id         查看 Chat ID
+/triggerwebhook 手动触发 Webhook
 ```
 
-运行和 AI 修改操作会显示确认按钮。
+运行和 AI 修改操作会显示确认按钮。配置触发 Webhook 后，`/start` 和 `/help` 还会显示以该 Webhook 通知名称命名的「手动触发 Webhook」内联按钮。
 
 `/status` 会显示与主页一致的高清项目 Logo 卡片；大部分按钮操作会直接编辑原卡片，不再重复发送新消息。
 
@@ -82,7 +83,7 @@ AI 权限仍需在 Web UI 中设置为「完整权限」，并且修改操作需
 成功一次：失败计数清零
 ```
 
-保存配置后会重置失败计数并立即重试。
+保存配置后会重置失败计数并立即重试。长轮询失败日志会显示实际使用的 API 地址；如出现 DNS 解析失败，请检查服务器 / 容器 DNS。
 
 ## 安全
 

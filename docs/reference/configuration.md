@@ -162,3 +162,84 @@ Telegram Bot Token
 Webhook Token
 代理密码
 ```
+
+## 通知渠道
+
+通知渠道通过 `[[notify.channels]]` 保存。常用字段：
+
+```toml
+[[notify.channels]]
+id = "ch_xxx"
+name = "通知名称"
+type = "wecom_ws"        # wecom / wecom_app / wecom_ws / telegram / generic / trigger
+enabled = true
+events = ["run", "added"]
+template = "..."
+template_wecom = "..."
+emoji_enabled = true
+poster_enabled = true
+```
+
+### 企业微信机器人
+
+```toml
+type = "wecom"
+webhook = "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=..."
+wecom_mode = "news"
+```
+
+### 企业微信应用
+
+```toml
+type = "wecom_app"
+wecom_app_base_url = "https://qyapi.weixin.qq.com"
+wecom_app_corp_id = "..."
+wecom_app_agent_id = "..."
+wecom_app_secret = "..."
+wecom_app_to_user = "@all"
+wecom_callback_enabled = false
+wecom_callback_token = ""
+wecom_callback_aes_key = ""
+wecom_use_ai = true
+wecom_ai_thinking = false   # 开启后 AI 思考时会额外发送一条「思考中…」
+wecom_menu = "{...}"
+```
+
+### 企业微信智能机器人
+
+```toml
+type = "wecom_ws"
+wecom_bot_id = "..."
+wecom_bot_secret = "..."
+wecom_bot_chat_ids = ["userid-or-chatid"]
+wecom_bot_ws_url = "wss://openws.work.weixin.qq.com"
+wecom_use_ai = true
+```
+
+智能机器人默认使用 `template_wecom` 对应的 Markdown 模板；旧的默认模板会自动按智能机器人模板渲染，自定义模板会保留。
+
+### Telegram
+
+```toml
+type = "telegram"
+telegram_api = "https://api.telegram.org"
+telegram_token = "..."
+telegram_chat_ids = ["123456"]
+telegram_bot = true
+telegram_use_ai = true
+```
+
+机器人长轮询使用第一个已启用且开启 `telegram_bot` 的渠道所填写的 `telegram_api`；通知发送按各渠道自己的 API 地址执行。
+
+### 触发 Webhook
+
+```toml
+type = "trigger"
+webhook = "https://example.com/hook"
+trigger_method = "POST"
+trigger_headers = "Authorization: Bearer ..."
+trigger_content_type = "application/json"
+trigger_body = "{...}"
+```
+
+触发 Webhook 也作为通知渠道之一保存；配置后 Web UI 和其他机器人渠道会显示手动触发按钮。

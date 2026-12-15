@@ -48,6 +48,7 @@ moved     = 转移文件成功
 - 自定义 Telegram Bot API
 - 通用通知 Webhook
 - 触发 Webhook
+- 企业微信智能机器人 WebSocket 长连接
 
 ## 构建
 

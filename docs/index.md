@@ -24,9 +24,11 @@ features:
   - title: 离线后处理
     details: 任务完成后重命名、转移保存目录，并分别发送离线完成、重命名完成、转移成功通知。
   - title: 通知与 Webhook
-    details: 企业微信、通用 Webhook 和独立触发 Webhook，可按事件精细控制。
+    details: 企业微信机器人、企业微信应用、企业微信智能机器人（WebSocket）、Telegram 和独立触发 Webhook，可按事件精细控制。
   - title: Telegram 机器人
     details: 自定义 Bot API、Chat ID 白名单、命令、内联确认和 AI 对话。
+  - title: 企业微信智能机器人
+    details: WebSocket 长连接、扫码添加、主动推送、AI 对话和手动触发 Webhook 按钮。
   - title: AI 助手
     details: 查询订阅、任务和日志，搜索设置，执行受控应用操作，修改前二次确认。
 ---
