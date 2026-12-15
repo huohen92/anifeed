@@ -125,7 +125,7 @@ func TestSendItemNotificationTemplate(t *testing.T) {
 func TestEpisodeTitleFallback(t *testing.T) {
 	s, _ := newTestServerWith(t, nil)
 	cfg := &config.Config{}
-	feed := &config.RssConfig{Name: "测试", Url: "https://anibt.net/rss/anime.xml?bgmId=665390"}
+	feed := &config.RssConfig{Name: "测试", Url: "https://anibt.net/rss/anime.xml"}
 	if got := s.resolveEpisodeTitle(cfg, feed, 2, 16); got != "第16集" {
 		t.Fatalf("title = %q", got)
 	}
