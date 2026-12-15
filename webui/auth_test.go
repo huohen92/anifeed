@@ -77,3 +77,47 @@ func TestPasswordChangeInvalidatesSessions(t *testing.T) {
 		t.Fatalf("old session after password change = %d, want 401", rec.Code)
 	}
 }
+
+func TestLoginWhitelistAndLimit(t *testing.T) {
+	if !loginWhitelisted("127.0.0.1", []string{"127.0.0.1"}) || !loginWhitelisted("192.168.1.8", []string{"192.168.1.0/24"}) {
+		t.Fatal("whitelist match failed")
+	}
+	if loginWhitelisted("10.0.0.2", []string{"192.168.1.0/24", "127.0.0.1"}) {
+		t.Fatal("non-whitelisted IP matched")
+	}
+	key := "10.0.0.2"
+	loginSucceeded(key)
+	if !loginAllowed(key, 2) {
+		t.Fatal("fresh IP should be allowed")
+	}
+	loginFailed(key)
+	loginFailed(key)
+	if loginAllowed(key, 2) {
+		t.Fatal("IP should be locked after max attempts")
+	}
+	loginSucceeded(key)
+}
+
+func TestWebSessionDoesNotNeedAccessTokenButAPIDoes(t *testing.T) {
+	s, _ := newTestServerWith(t, nil)
+	s.cfg.Server.AccessToken = "api-token"
+	rec, body := doRequest(t, s, http.MethodPost, "/api/auth/setup", map[string]any{"username": "admin", "password": "secret123"}, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("setup = %d %s", rec.Code, body)
+	}
+	cookies := rec.Result().Cookies()
+	if len(cookies) == 0 {
+		t.Fatal("missing session cookie")
+	}
+	cookieHeader := map[string]string{"Cookie": cookies[0].Name + "=" + cookies[0].Value}
+	if rec, body = doRequest(t, s, http.MethodGet, "/api/config", nil, cookieHeader); rec.Code != http.StatusOK {
+		t.Fatalf("web session still needs token: %d %s", rec.Code, body)
+	}
+	tokenHeader := map[string]string{"X-Access-Token": "api-token"}
+	if rec, body = doRequest(t, s, http.MethodGet, "/api/config", nil, tokenHeader); rec.Code != http.StatusOK {
+		t.Fatalf("API token should work without web login: %d %s", rec.Code, body)
+	}
+	if rec, _ = doRequest(t, s, http.MethodGet, "/api/config", nil, nil); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("request without session or token = %d, want 401", rec.Code)
+	}
+}

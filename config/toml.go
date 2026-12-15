@@ -27,6 +27,7 @@ type TOMLConfig struct {
 	Auto         TOMLAutoConfig            `toml:"auto"`
 	Notify       TOMLNotifyConfig          `toml:"notify"`
 	AI           TOMLAIConfig              `toml:"ai"`
+	Telegram     TOMLTelegramConfig        `toml:"telegram"`
 	Downloader   TOMLDownloadersConfig     `toml:"downloader"`
 	Lab          TOMLLabConfig             `toml:"lab"`
 	RSS          []TOMLRSSConfig           `toml:"rss"`
@@ -96,6 +97,14 @@ type TOMLDownloaderConfig struct {
 }
 
 // TOMLAIConfig holds the optional AI assistant settings.
+type TOMLTelegramConfig struct {
+	Enabled        bool     `toml:"enabled"`
+	Token          string   `toml:"token"`
+	API            string   `toml:"api"`
+	AllowedChatIDs []string `toml:"allowed_chat_ids"`
+	UseAI          *bool    `toml:"use_ai"`
+}
+
 type TOMLAIConfig struct {
 	Enabled    bool   `toml:"enabled"`
 	Provider   string `toml:"provider"`
@@ -133,6 +142,55 @@ type TOMLAutoConfig struct {
 }
 
 // TOMLNotifyConfig controls webhook notifications.
+
+// TOMLNotifyChannel is one notification recipient in config.toml.
+type TOMLNotifyChannel struct {
+	ID                   string   `toml:"id"`
+	Name                 string   `toml:"name"`
+	Enabled              bool     `toml:"enabled"`
+	Type                 string   `toml:"type"`
+	Webhook              string   `toml:"webhook"`
+	Content              []string `toml:"content"`
+	Events               []string `toml:"events"`
+	IdleEnabled          bool     `toml:"idle_enabled"`
+	IdleDays             int      `toml:"idle_days"`
+	Template             string   `toml:"template"`
+	TemplateWebhook      string   `toml:"template_webhook"`
+	TemplateWeCom        string   `toml:"template_wecom"`
+	TemplateTelegram     string   `toml:"template_telegram"`
+	TemplateWeComApp     string   `toml:"template_wecom_app"`
+	EmojiEnabled         bool     `toml:"emoji_enabled"`
+	SkipNoChange         bool     `toml:"skip_no_change"`
+	PosterEnabled        bool     `toml:"poster_enabled"`
+	HourlyEnabled        bool     `toml:"hourly_enabled"`
+	HourlyHours          []int    `toml:"hourly_hours"`
+	TelegramAPI          string   `toml:"telegram_api"`
+	TelegramToken        string   `toml:"telegram_token"`
+	TelegramChatIDs      []string `toml:"telegram_chat_ids"`
+	TelegramUseAI        bool     `toml:"telegram_use_ai"`
+	TelegramBot          bool     `toml:"telegram_bot"`
+	WeComMode            string   `toml:"wecom_mode"`
+	WeComAppBaseURL      string   `toml:"wecom_app_base_url"`
+	WeComAppCorpID       string   `toml:"wecom_app_corp_id"`
+	WeComAppAgentID      string   `toml:"wecom_app_agent_id"`
+	WeComAppSecret       string   `toml:"wecom_app_secret"`
+	WeComAppToUser       string   `toml:"wecom_app_to_user"`
+	WeComCallbackEnabled bool     `toml:"wecom_callback_enabled"`
+	WeComCallbackToken   string   `toml:"wecom_callback_token"`
+	WeComCallbackAESKey  string   `toml:"wecom_callback_aes_key"`
+	WeComUseAI           bool     `toml:"wecom_use_ai"`
+	WeComAIThinking      bool     `toml:"wecom_ai_thinking"`
+	WeComMenu            string   `toml:"wecom_menu"`
+	WeComBotID           string   `toml:"wecom_bot_id"`
+	WeComBotSecret       string   `toml:"wecom_bot_secret"`
+	WeComBotChatIDs      []string `toml:"wecom_bot_chat_ids"`
+	WeComBotWSURL        string   `toml:"wecom_bot_ws_url"`
+	TriggerMethod        string   `toml:"trigger_method"`
+	TriggerHeaders       string   `toml:"trigger_headers"`
+	TriggerContentType   string   `toml:"trigger_content_type"`
+	TriggerBody          string   `toml:"trigger_body"`
+}
+
 type TOMLNotifyConfig struct {
 	Type                   string                   `toml:"type"`
 	Webhook                string                   `toml:"webhook"`
@@ -143,11 +201,13 @@ type TOMLNotifyConfig struct {
 	IdleEnabled            bool                     `toml:"idle_enabled"`
 	IdleDays               int                      `toml:"idle_days"`
 	Template               string                   `toml:"template"`
+	EmojiEnabled           *bool                    `toml:"emoji_enabled"`
 	DownloadTimeoutMinutes int                      `toml:"download_timeout_minutes"`
 	SkipNoChange           bool                     `toml:"skip_no_change"`
 	HourlyEnabled          bool                     `toml:"hourly_enabled"`
 	HourlyHours            []int                    `toml:"hourly_hours"`
 	Trigger                TOMLTriggerWebhookConfig `toml:"trigger"`
+	Channels               []TOMLNotifyChannel      `toml:"channels"`
 }
 
 type TOMLTriggerWebhookConfig struct {
@@ -176,13 +236,15 @@ type TOMLAuthConfig struct {
 
 // TOMLServerConfig represents server configuration
 type TOMLServerConfig struct {
-	Host             string `toml:"host"`         // Listen address, default "0.0.0.0"
-	Port             int    `toml:"port"`         // Valid range: 1-65535
-	AccessToken      string `toml:"access_token"` // Optional token required by the Web UI API
-	AuthEnabled      bool   `toml:"auth_enabled"`
-	AuthUsername     string `toml:"auth_username"`
-	AuthPasswordHash string `toml:"auth_password_hash"`
-	AuthPasswordSalt string `toml:"auth_password_salt"`
+	Host             string   `toml:"host"`         // Listen address, default "0.0.0.0"
+	Port             int      `toml:"port"`         // Valid range: 1-65535
+	AccessToken      string   `toml:"access_token"` // Optional token required by the Web UI API
+	AuthEnabled      bool     `toml:"auth_enabled"`
+	AuthUsername     string   `toml:"auth_username"`
+	AuthPasswordHash string   `toml:"auth_password_hash"`
+	AuthPasswordSalt string   `toml:"auth_password_salt"`
+	LoginMaxAttempts int      `toml:"login_max_attempts"`
+	LoginWhitelist   []string `toml:"login_whitelist"`
 }
 
 // TOMLDatabaseConfig represents database configuration

@@ -15,6 +15,7 @@ import (
 
 	"github.com/huohen92/anifeed/config"
 	"github.com/huohen92/anifeed/store"
+	"github.com/huohen92/anifeed/version"
 )
 
 type aiPendingAction struct {
@@ -130,15 +131,24 @@ func (s *Server) handleAIChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	for round := 0; round < 3; round++ {
-		reply, err := s.callAI(r.Context(), aiCfg, messages)
+	resp, err := s.runAIChat(r.Context(), aiCfg, messages)
+	if err != nil {
+		writeAPIError(w, http.StatusForbidden, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// runAIChat executes one AI conversation turn, including read tools and
+// pending write confirmations. It is shared by the Web UI and Telegram bot.
+func (s *Server) runAIChat(ctx context.Context, aiCfg *config.AIConfig, messages []aiAPIMessage) (aiChatResponse, error) {
+	for round := 0; round < 8; round++ {
+		reply, err := s.callAI(ctx, aiCfg, messages, true)
 		if err != nil {
-			writeAPIError(w, http.StatusBadGateway, err.Error())
-			return
+			return aiChatResponse{}, err
 		}
 		if len(reply.ToolCalls) == 0 {
-			writeJSON(w, http.StatusOK, aiChatResponse{Reply: strings.TrimSpace(reply.Content)})
-			return
+			return aiChatResponse{Reply: strings.TrimSpace(reply.Content)}, nil
 		}
 		messages = append(messages, reply)
 		for _, call := range reply.ToolCalls {
@@ -148,24 +158,32 @@ func (s *Server) handleAIChat(w http.ResponseWriter, r *http.Request) {
 			if isAIWriteTool(call.Function.Name) {
 				view, err := s.proposeAIAction(aiCfg, call)
 				if err != nil {
-					writeAPIError(w, http.StatusForbidden, err.Error())
-					return
+					return aiChatResponse{}, err
 				}
-				writeJSON(w, http.StatusOK, aiChatResponse{
-					Reply:   "该操作需要你二次确认后才会执行。",
-					Pending: view,
-				})
-				return
+				return aiChatResponse{Reply: "该操作需要你二次确认后才会执行。", Pending: view}, nil
 			}
 			result, err := s.runAIReadTool(call.Function.Name, call.Function.Arguments)
 			if err != nil {
 				result = map[string]any{"error": err.Error()}
 			}
 			data, _ := json.Marshal(result)
-			messages = append(messages, aiAPIMessage{Role: "tool", ToolCallID: call.ID, Content: string(data)})
+			content := string(data)
+			if len(content) > 12000 {
+				content = truncateUTF8(content, 12000) + "…"
+			}
+			messages = append(messages, aiAPIMessage{Role: "tool", ToolCallID: call.ID, Content: content})
 		}
 	}
-	writeJSON(w, http.StatusOK, aiChatResponse{Reply: "查询步骤过多，请缩小问题范围后重试。"})
+	// Give the model one final, tool-free chance to summarize what it already
+	// fetched instead of returning a generic "too many steps" error.
+	finalMessages := append(append([]aiAPIMessage(nil), messages...), aiAPIMessage{
+		Role:    "system",
+		Content: "工具调用次数已达到上限。请只根据上面已经返回的数据直接回答用户；不要再调用工具，也不要编造。",
+	})
+	if reply, err := s.callAI(ctx, aiCfg, finalMessages, false); err == nil && strings.TrimSpace(reply.Content) != "" {
+		return aiChatResponse{Reply: strings.TrimSpace(reply.Content)}, nil
+	}
+	return aiChatResponse{Reply: "已经获取到部分数据，但步骤较多，请缩小问题范围后重试。"}, nil
 }
 
 func (s *Server) handleAIAction(w http.ResponseWriter, r *http.Request) {
@@ -206,7 +224,7 @@ func (s *Server) handleAIAction(w http.ResponseWriter, r *http.Request) {
 func (s *Server) aiSystemPrompt(aiCfg *config.AIConfig) string {
 	context := s.aiContextJSON()
 	return `你是 AniFeed 的运维助手。AniFeed 是 RSS 自动离线到 115 网盘的动漫管理工具。
-你主要回答查询问题。只能根据下面的数据和工具结果回答，不要编造。
+你可以回答查询问题，也可以通过工具执行受控的应用操作。可以分多步查询，但不要重复调用相同工具或读取相同数据；拿到足够信息后直接回答。只能根据数据和工具结果回答，不要编造。不要尝试执行操作系统 Shell 命令。
 禁止输出 Cookie、API Key、密码、Webhook、115 会话等敏感信息。
 需要修改、删除、启用、停用订阅时，必须调用提供的工具；不要声称已经执行，系统会要求用户二次确认。
 当前权限：` + aiCfg.Permission + `（readonly=只读，full=完整权限但修改仍需二次确认）。
@@ -250,7 +268,7 @@ func (s *Server) aiContextJSON() string {
 	return string(data)
 }
 
-func (s *Server) callAI(ctx context.Context, cfg *config.AIConfig, messages []aiAPIMessage) (aiAPIMessage, error) {
+func (s *Server) callAI(ctx context.Context, cfg *config.AIConfig, messages []aiAPIMessage, allowTools bool) (aiAPIMessage, error) {
 	base := strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/")
 	endpoint := base
 	if !strings.HasSuffix(endpoint, "/chat/completions") {
@@ -258,7 +276,11 @@ func (s *Server) callAI(ctx context.Context, cfg *config.AIConfig, messages []ai
 	}
 	body := map[string]any{
 		"model": strings.TrimSpace(cfg.Model), "messages": messages,
-		"temperature": 0.2, "tools": aiTools(), "tool_choice": "auto",
+		"temperature": 0.2,
+	}
+	if allowTools {
+		body["tools"] = aiTools()
+		body["tool_choice"] = "auto"
 	}
 	data, _ := json.Marshal(body)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(data))
@@ -293,11 +315,39 @@ func (s *Server) callAI(ctx context.Context, cfg *config.AIConfig, messages []ai
 func aiTools() []map[string]any {
 	return []map[string]any{
 		aiTool("list_feeds", "列出所有订阅及其启用状态、总集数、偏移和备用 RSS 数量", map[string]any{}),
+		aiTool("get_feed", "读取单个订阅的详细配置（敏感字段不会返回）", map[string]any{"name": map[string]any{"type": "string"}}, "name"),
 		aiTool("get_status", "获取 AniFeed 当前运行状态摘要", map[string]any{}),
+		aiTool("get_logs", "读取最近的运行日志", map[string]any{"limit": map[string]any{"type": "integer"}}),
+		aiTool("get_settings", "读取当前应用设置摘要（不返回密码、Key 和 Cookie）", map[string]any{}),
+		aiTool("search_settings", "按关键词查找设置项所在的页面和卡片；只读", map[string]any{"query": map[string]any{"type": "string"}}, "query"),
 		aiTool("list_tasks", "列出最近 20 个 115 离线任务", map[string]any{}),
 		aiTool("list_history", "列出最近 20 条下载历史", map[string]any{}),
 		aiTool("set_feed_enabled", "启用或停用订阅；需要用户二次确认", map[string]any{"name": map[string]any{"type": "string"}, "enabled": map[string]any{"type": "boolean"}}, "name", "enabled"),
 		aiTool("delete_feed", "删除订阅；需要用户二次确认", map[string]any{"name": map[string]any{"type": "string"}}, "name"),
+		aiTool("run_feed", "立即运行一个订阅；需要用户二次确认", map[string]any{"name": map[string]any{"type": "string"}}, "name"),
+		aiTool("run_all", "立即运行全部启用的订阅；需要用户二次确认", map[string]any{}),
+		aiTool("add_feed", "添加 RSS 订阅；需要用户二次确认", map[string]any{
+			"name": map[string]any{"type": "string"}, "url": map[string]any{"type": "string"},
+			"source": map[string]any{"type": "string"}, "cid": map[string]any{"type": "string"},
+			"savepath": map[string]any{"type": "string"}, "filter": map[string]any{"type": "string"},
+			"exclude": map[string]any{"type": "string"}, "tmdb_id": map[string]any{"type": "string"},
+			"tmdb_type": map[string]any{"type": "string"}, "bgm_url": map[string]any{"type": "string"},
+			"total_episodes": map[string]any{"type": "integer"}, "rename_season": map[string]any{"type": "integer"},
+			"rename_offset": map[string]any{"type": "integer"}, "enabled": map[string]any{"type": "boolean"},
+		}, "name", "url"),
+		aiTool("update_feed", "修改订阅配置；需要用户二次确认", map[string]any{
+			"name": map[string]any{"type": "string"}, "new_name": map[string]any{"type": "string"},
+			"url": map[string]any{"type": "string"}, "source": map[string]any{"type": "string"},
+			"enabled": map[string]any{"type": "boolean"}, "cid": map[string]any{"type": "string"},
+			"savepath": map[string]any{"type": "string"}, "filter": map[string]any{"type": "string"},
+			"exclude": map[string]any{"type": "string"}, "tmdb_id": map[string]any{"type": "string"},
+			"tmdb_type": map[string]any{"type": "string"}, "bgm_url": map[string]any{"type": "string"},
+			"total_episodes": map[string]any{"type": "integer"}, "rename_season": map[string]any{"type": "integer"},
+			"rename_offset": map[string]any{"type": "integer"}, "auto_offset": map[string]any{"type": "boolean"},
+			"auto_backup": map[string]any{"type": "boolean"}, "auto_backup_idle": map[string]any{"type": "boolean"},
+			"auto_backup_failures": map[string]any{"type": "boolean"}, "update_weekday": map[string]any{"type": "integer"},
+		}, "name"),
+		aiTool("update_settings", "修改应用设置；需要用户二次确认。settings 支持 auto_enabled、auto_interval_minutes、notify_webhook、notify_events、notify_idle_enabled、notify_idle_days、notify_hourly_enabled、notify_hourly_hours、proxy_enabled、proxy_type、proxy_url、proxy_username、proxy_password、bgm_api、rename_enabled、rename_template、rename_season、rename_offset、lab_auto_backup、lab_auto_backup_idle、lab_auto_offset", map[string]any{"settings": map[string]any{"type": "object", "additionalProperties": true}}, "settings"),
 	}
 }
 
@@ -314,7 +364,13 @@ func aiTool(name, description string, props map[string]any, required ...string) 
 	}
 }
 
-func isAIWriteTool(name string) bool { return name == "set_feed_enabled" || name == "delete_feed" }
+func isAIWriteTool(name string) bool {
+	switch name {
+	case "set_feed_enabled", "delete_feed", "run_feed", "run_all", "add_feed", "update_feed", "update_settings":
+		return true
+	}
+	return false
+}
 
 func (s *Server) proposeAIAction(aiCfg *config.AIConfig, call aiToolCall) (*aiPendingView, error) {
 	if aiCfg.Permission != "full" {
@@ -324,19 +380,9 @@ func (s *Server) proposeAIAction(aiCfg *config.AIConfig, call aiToolCall) (*aiPe
 	if err := json.Unmarshal([]byte(call.Function.Arguments), &args); err != nil {
 		return nil, fmt.Errorf("操作参数无效")
 	}
-	name, _ := args["name"].(string)
-	if strings.TrimSpace(name) == "" {
-		return nil, fmt.Errorf("缺少订阅名称")
-	}
-	summary := ""
-	switch call.Function.Name {
-	case "set_feed_enabled":
-		enabled, _ := args["enabled"].(bool)
-		summary = fmt.Sprintf("将订阅「%s」设置为%s", name, map[bool]string{true: "启用", false: "停用"}[enabled])
-	case "delete_feed":
-		summary = fmt.Sprintf("删除订阅「%s」", name)
-	default:
-		return nil, fmt.Errorf("不支持的操作")
+	summary, err := aiActionSummary(call.Function.Name, args)
+	if err != nil {
+		return nil, err
 	}
 	tokenBytes := make([]byte, 18)
 	_, _ = rand.Read(tokenBytes)
@@ -352,7 +398,22 @@ func (s *Server) proposeAIAction(aiCfg *config.AIConfig, call aiToolCall) (*aiPe
 
 func (s *Server) runAIReadTool(name, rawArgs string) (any, error) {
 	cfg := s.configSnapshot()
+	args := map[string]any{}
+	if strings.TrimSpace(rawArgs) != "" {
+		_ = json.Unmarshal([]byte(rawArgs), &args)
+	}
 	switch name {
+	case "get_feed":
+		name, _ := aiArgString(args, "name")
+		return s.aiGetFeed(name)
+	case "get_logs":
+		limit, _ := aiArgInt(args, "limit")
+		return s.aiGetLogs(limit)
+	case "get_settings":
+		return s.aiGetSettings()
+	case "search_settings":
+		query, _ := aiArgString(args, "query")
+		return map[string]any{"query": query, "results": aiSearchSettings(query, 12)}, nil
 	case "list_feeds":
 		var out []map[string]any
 		if cfg != nil {
@@ -411,36 +472,51 @@ func allFeeds(cfg *config.Config) []config.RssConfig {
 }
 
 func (s *Server) executeAIAction(cfg *config.Config, pending aiPendingAction) (string, error) {
-	name, _ := pending.Args["name"].(string)
+	switch pending.Action {
+	case "run_all":
+		msg, err := s.aiRunAll()
+		if err == nil {
+			log.Printf("[ai] %s", pending.Summary)
+		}
+		return msg, err
+	case "run_feed":
+		name, _ := aiArgString(pending.Args, "name")
+		msg, err := s.aiRunFeed(name)
+		if err == nil {
+			log.Printf("[ai] %s", pending.Summary)
+		}
+		return msg, err
+	case "add_feed":
+		msg, err := s.aiAddFeed(pending.Args)
+		if err == nil {
+			log.Printf("[ai] %s", pending.Summary)
+		}
+		return msg, err
+	case "update_feed":
+		msg, err := s.aiUpdateFeed(pending.Args)
+		if err == nil {
+			log.Printf("[ai] %s", pending.Summary)
+		}
+		return msg, err
+	case "update_settings":
+		msg, err := s.aiUpdateSettings(pending.Args)
+		if err == nil {
+			log.Printf("[ai] %s", pending.Summary)
+		}
+		return msg, err
+	}
+	name, _ := aiArgString(pending.Args, "name")
 	resp, err := s.loadEditable()
 	if err != nil {
 		return "", err
 	}
-	wanted := strings.TrimSpace(name)
-	exact := -1
-	partial := -1
-	for i := range resp.Config.RSS {
-		feedName := strings.TrimSpace(resp.Config.RSS[i].Name)
-		if strings.EqualFold(feedName, wanted) || strings.EqualFold(strings.TrimSpace(resp.Config.RSS[i].URL), wanted) {
-			exact = i
-			break
-		}
-		if strings.Contains(feedName, wanted) {
-			if partial >= 0 {
-				return "", fmt.Errorf("订阅「%s」匹配到多个，请提供完整名称", name)
-			}
-			partial = i
-		}
-	}
-	if exact < 0 {
-		exact = partial
-	}
-	if exact < 0 {
-		return "", fmt.Errorf("未找到订阅「%s」", name)
+	exact, err := aiFindEditableFeed(resp, name)
+	if err != nil {
+		return "", err
 	}
 	switch pending.Action {
 	case "set_feed_enabled":
-		enabled, _ := pending.Args["enabled"].(bool)
+		enabled, _ := aiArgBool(pending.Args, "enabled")
 		resp.Config.RSS[exact].Enabled = enabled
 	case "delete_feed":
 		resp.Config.RSS = append(resp.Config.RSS[:exact], resp.Config.RSS[exact+1:]...)
@@ -455,6 +531,8 @@ func (s *Server) executeAIAction(cfg *config.Config, pending aiPendingAction) (s
 }
 
 func versionText() string {
-	// Kept local to avoid importing version in every AI helper.
-	return "0.03"
+	if strings.TrimSpace(version.Version) == "" {
+		return "unknown"
+	}
+	return version.Version
 }

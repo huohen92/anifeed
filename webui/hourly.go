@@ -24,28 +24,33 @@ func (s *Server) startHourlyNotifyLoop(ctx context.Context) {
 				continue
 			}
 			cfg := s.configSnapshot()
-			if cfg == nil || !cfg.Notify.HourlyEnabled || (!notifyEventEnabled(cfg.Notify, "hourly") && !triggerEventEnabled(cfg.Notify, "hourly")) || (strings.TrimSpace(cfg.Notify.Webhook) == "" && !cfg.Notify.Trigger.Enabled) {
+			if cfg == nil {
 				continue
 			}
-			if len(cfg.Notify.HourlyHours) > 0 && !containsHour(cfg.Notify.HourlyHours, now.Hour()) {
-				continue
-			}
-			key := now.Format("2006-01-02 15")
-			s.hourlyMu.Lock()
-			if s.lastHourly == key {
+			for _, channel := range cfg.Notify.EffectiveChannels() {
+				if !channel.Enabled || !channelEventEnabled(channel, "hourly") || len(channel.HourlyHours) == 0 {
+					continue
+				}
+				if !containsHour(channel.HourlyHours, now.Hour()) {
+					continue
+				}
+				key := now.Format("2006-01-02 15") + "|" + channel.ID
+				s.hourlyMu.Lock()
+				if s.lastHourly == key {
+					s.hourlyMu.Unlock()
+					continue
+				}
+				s.lastHourly = key
 				s.hourlyMu.Unlock()
-				continue
+				go s.sendHourlySummaryForChannel(channel)
 			}
-			s.lastHourly = key
-			s.hourlyMu.Unlock()
-			go s.sendHourlySummary()
 		}
 	}
 }
 
-func (s *Server) sendHourlySummary() {
+func (s *Server) sendHourlySummaryForChannel(channel config.NotifyChannel) {
 	cfg := s.configSnapshot()
-	if cfg == nil || !cfg.Notify.HourlyEnabled || !notifyEventEnabled(cfg.Notify, "hourly") || strings.TrimSpace(cfg.Notify.Webhook) == "" {
+	if cfg == nil {
 		return
 	}
 	st, err := store.NewWithPath(s.databasePath())
@@ -62,6 +67,7 @@ func (s *Server) sendHourlySummary() {
 	now := time.Now()
 	today := 0
 	latest := map[string]store.HistoryItem{}
+	latestURL := map[string]string{}
 	maxEpisode := map[string]float64{}
 	for _, item := range history {
 		if sameLocalDate(item.CreatedAt, now) {
@@ -69,6 +75,7 @@ func (s *Server) sendHourlySummary() {
 		}
 		if _, ok := latest[item.ConfigName]; !ok {
 			latest[item.ConfigName] = item
+			latestURL[item.ConfigName] = item.ConfigUrl
 		}
 		if episode, parseErr := p115.ExtractEpisode(item.Title); parseErr == nil && episode > maxEpisode[item.ConfigName] {
 			maxEpisode[item.ConfigName] = episode
@@ -83,14 +90,22 @@ func (s *Server) sendHourlySummary() {
 		}
 	}
 	pending, _ := st.CountPendingPostTasks()
+	prefix := ""
+	if channel.EmojiEnabled {
+		prefix = "📺 "
+	}
+	timePrefix, countPrefix, todayPrefix, pendingPrefix, updatePrefix := "", "", "", "", ""
+	if channel.EmojiEnabled {
+		timePrefix, countPrefix, todayPrefix, pendingPrefix, updatePrefix = "🕒 ", "📊 ", "📥 ", "⏳ ", "📺 "
+	}
 	lines := []string{
-		"AniFeed 整点更新",
-		"时间: " + now.Format("2006-01-02 15:04"),
-		fmt.Sprintf("订阅: %d 个，启用 %d 个", countFeeds(cfg), enabled),
-		fmt.Sprintf("今天提交: %d 个任务", today),
-		fmt.Sprintf("等待下载完成: %d 个", pending),
+		prefix + "AniFeed 整点更新",
+		timePrefix + "时间: " + now.Format("2006-01-02 15:04"),
+		fmt.Sprintf("%s订阅: %d 个，启用 %d 个", countPrefix, countFeeds(cfg), enabled),
+		fmt.Sprintf("%s今天提交: %d 个任务", todayPrefix, today),
+		fmt.Sprintf("%s等待下载完成: %d 个", pendingPrefix, pending),
 		"",
-		"订阅更新:",
+		updatePrefix + "订阅更新:",
 	}
 	added := 0
 	for _, feeds := range cfg.RSS {
@@ -124,7 +139,11 @@ func (s *Server) sendHourlySummary() {
 					}
 				}
 			}
-			lines = append(lines, fmt.Sprintf("- %s：进度 %s，最近更新 %s", feed.Name, progress, lastUpdate))
+			sourceTag := ""
+			if latestURL[feed.Name] != "" && latestURL[feed.Name] != feed.Url {
+				sourceTag = "（备用）"
+			}
+			lines = append(lines, fmt.Sprintf("- %s：进度 %s%s，最近更新 %s", feed.Name, progress, sourceTag, lastUpdate))
 			added++
 			if added >= 20 {
 				break
@@ -138,15 +157,11 @@ func (s *Server) sendHourlySummary() {
 		lines = append(lines, "- 暂无更新记录")
 	}
 	text := strings.Join(lines, "\n")
-	if cfg.Notify.Webhook != "" {
-		if err := postRawNotification(cfg.Notify, text); err != nil {
-			log.Printf("[warning] 整点推送发送失败: %v", err)
-			return
+	s.sendChannelMessage(cfg, channel, text)
+	if config.TriggerEventEnabled(cfg.Notify, "hourly") {
+		if err := s.sendTriggerWebhook(cfg.Notify, "hourly", "AniFeed 整点更新", "success", text, map[string]any{"text": text, "today": today, "pending": pending}); err != nil {
+			log.Printf("[warning] 触发 Webhook 发送失败: %v", err)
 		}
-		log.Printf("[notify] 整点更新推送已发送")
-	}
-	if err := s.sendTriggerWebhook(cfg.Notify, "hourly", "AniFeed 整点更新", "success", text, map[string]any{"text": text, "today": today, "pending": pending}); err != nil {
-		log.Printf("[warning] 触发 Webhook 发送失败: %v", err)
 	}
 }
 

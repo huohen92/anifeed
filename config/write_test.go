@@ -64,6 +64,7 @@ func sampleTOMLConfig() *TOMLConfig {
 			OnError:                boolPtr(false),
 			IdleDays:               7,
 			Template:               DefaultNotifyTemplate(),
+			EmojiEnabled:           boolPtr(true),
 			DownloadTimeoutMinutes: 180,
 			HourlyHours:            []int{},
 			Trigger: TOMLTriggerWebhookConfig{
@@ -124,7 +125,7 @@ func TestMarshalTOMLRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ParseTOML() error = %v\n%s", err, data)
 	}
-	if got.Server != want.Server {
+	if !reflect.DeepEqual(got.Server, want.Server) {
 		t.Errorf("Server = %+v, want %+v", got.Server, want.Server)
 	}
 	if got.Database != want.Database {
@@ -151,6 +152,8 @@ func TestMarshalTOMLRoundTrip(t *testing.T) {
 	if got.Auto != want.Auto {
 		t.Errorf("Auto = %+v, want %+v", got.Auto, want.Auto)
 	}
+	got.Notify.Channels = nil
+	want.Notify.Channels = nil
 	if !reflect.DeepEqual(got.Notify, want.Notify) {
 		t.Errorf("Notify = %+v, want %+v", got.Notify, want.Notify)
 	}

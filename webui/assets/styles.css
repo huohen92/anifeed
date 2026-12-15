@@ -3075,9 +3075,10 @@ html { -webkit-tap-highlight-color: transparent; }
     display: block; content: "重命名后"; width: auto; padding: 0 0 2px;
     color: var(--faint); font-size: 9px; line-height: 1.4;
   }
-  .rule-result-compact td.numeric { display: inline-flex; align-items: center; gap: 1px; color: var(--faint); }
-  .rule-result-compact td.numeric::before { display: inline; content: "第"; width: auto; padding: 0; color: var(--faint); font-size: 9px; line-height: 1; }
-  .rule-result-compact td.numeric::after { content: "集"; color: var(--faint); font-size: 9px; }
+  .rule-result-compact td[data-label="集数"] { display: inline-flex; align-items: center; gap: 1px; color: var(--faint); }
+  .rule-result-compact td[data-label="集数"]::before { display: inline; content: "第"; width: auto; padding: 0; color: var(--faint); font-size: 9px; line-height: 1; }
+  .rule-result-compact td[data-label="集数"]::after { content: "集"; color: var(--faint); font-size: 9px; }
+  .rule-result-compact td[data-label="大小"] { display: inline-flex; align-items: center; color: var(--text-2); font-weight: 600; }
   .rule-result-compact td[data-label="规则"],
   .rule-result-compact td[data-label="自动建议"],
   .rule-result-compact td[data-label="下载"],
@@ -3093,7 +3094,8 @@ html { -webkit-tap-highlight-color: transparent; }
   .rule-result-compact td[data-label="自动建议"],
   .rule-result-compact td[data-label="下载"],
   .rule-result-compact td[data-label="状态"],
-  .rule-result-compact td.numeric { flex: 0 0 auto; }
+  .rule-result-compact td[data-label="集数"],
+  .rule-result-compact td[data-label="大小"] { flex: 0 0 auto; }
   .rule-result-compact tr { gap: 4px 6px; padding: 8px 9px; }
   .rule-result-compact td[data-label="重命名后"] { padding: 4px 6px; }
 }
@@ -3288,3 +3290,5 @@ th > input[type="checkbox"]:disabled {
 .page-skeleton .section-title .skeleton-line { width: 28px; height: 28px; border-radius: 8px; }
 .page-skeleton .section-title .skeleton-line.short { width: 140px; }
 .page-skeleton .section-title .skeleton-line + .skeleton-line { margin-top: 6px; }
+
+html:not(.ai-enabled) [data-route="ai"], html:not(.ai-enabled) #ai-fab, html:not(.ai-enabled) #ai-fab-mobile { display: none !important; }

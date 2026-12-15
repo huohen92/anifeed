@@ -28,6 +28,7 @@ type MagnetItem struct {
 	Description string    `json:"description"`
 	Content     string    `json:"content"`
 	Published   time.Time `json:"published,omitempty"`
+	SizeBytes   int64     `json:"size_bytes,omitempty"`
 }
 
 func getSiteForConfig(config *RssConfig) MagnetSite {
@@ -217,6 +218,9 @@ func magnetItemsFromFeedDetailed(feed *gofeed.Feed, site MagnetSite, config *Rss
 	itemList := make([]PreviewMagnetItem, 0, len(feed.Items))
 	for _, item := range feed.Items {
 		entry := PreviewMagnetItem{Item: site.GetMagnetItem(item)}
+		if entry.Item.SizeBytes == 0 {
+			entry.Item.SizeBytes = parseItemSize(item)
+		}
 		if config.SkipX5 && x5EpisodePattern.MatchString(item.Title) {
 			entry.Filtered = true
 			entry.Reason = "x5 集已跳过"

@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"log"
 	"net/http"
 	"time"
 
@@ -101,6 +102,7 @@ func (s *Server) handlePollQrcode(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusInternalServerError, "登录成功，但保存 Cookies 失败: "+err.Error())
 		return
 	}
+	log.Printf("[auth] 115 扫码登录成功 ip=%s", clientIP(r))
 	writeJSON(w, http.StatusOK, map[string]any{"status": "success", "message": "登录成功"})
 }
 

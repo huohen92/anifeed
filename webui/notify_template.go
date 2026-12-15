@@ -21,6 +21,7 @@ type notifyMetaEntry struct {
 	Score    float64
 	FirstAir string
 	Total    int
+	Poster   string
 	Expires  time.Time
 }
 
@@ -29,10 +30,11 @@ type notifyMeta struct {
 	Score    float64
 	FirstAir string
 	Total    int
+	Poster   string
 }
 
 func (s *Server) sendAddedNotifications(cfg *config.Config, results []p115.FeedRunResult) {
-	if cfg == nil || (cfg.Notify.Webhook == "" && !cfg.Notify.Trigger.Enabled) {
+	if cfg == nil {
 		return
 	}
 	for _, result := range results {
@@ -60,25 +62,16 @@ func (s *Server) sendItemNotification(cfg *config.Config, feedName, feedURL, ite
 	if cfg == nil || (cfg.Notify.Webhook == "" && !cfg.Notify.Trigger.Enabled) {
 		return
 	}
-	if success && !cfg.Notify.OnSuccess && !cfg.Notify.Trigger.Enabled {
-		return
-	}
-	if !success && !cfg.Notify.OnError && !cfg.Notify.Trigger.Enabled {
-		return
-	}
 	event := "added"
 	switch action {
-	case "下载完成":
+	case "离线完成", "下载完成":
 		event = "completed"
+	case "重命名完成":
+		event = "renamed"
+	case "转移文件成功":
+		event = "moved"
 	case "下载失败":
 		event = "failed"
-	}
-	if !notifyEventEnabled(cfg.Notify, event) && !triggerEventEnabled(cfg.Notify, event) {
-		return
-	}
-	template := cfg.Notify.Template
-	if strings.TrimSpace(template) == "" {
-		template = config.DefaultNotifyTemplate()
 	}
 	feed := config.RssConfig{Name: feedName, Url: feedURL}
 	if found, ok := findFeedConfig(cfg, feedName, feedURL); ok {
@@ -128,6 +121,7 @@ func (s *Server) sendItemNotification(cfg *config.Config, feedName, feedURL, ite
 	}
 	fields := map[string]string{
 		"action":         action,
+		"eventEmoji":     notifyEventEmoji(event),
 		"title":          title,
 		"score":          "",
 		"themoviedbName": meta.Name,
@@ -147,6 +141,7 @@ func (s *Server) sendItemNotification(cfg *config.Config, feedName, feedURL, ite
 		"date":                 date,
 		"text":                 eventName,
 		"bgmEpisodeTitle":      episodeTitle,
+		"poster":               meta.Poster,
 		"failureCount":         strconv.Itoa(failureCount),
 	}
 	if meta.Score > 0 {
@@ -155,15 +150,45 @@ func (s *Server) sendItemNotification(cfg *config.Config, feedName, feedURL, ite
 	if fields["themoviedbName"] == "" {
 		fields["themoviedbName"] = feed.Name
 	}
-	rendered := renderNotifyTemplate(template, fields)
-	if cfg.Notify.Webhook != "" {
-		if err := postRawNotification(cfg.Notify, rendered); err != nil {
-			logNotifyError(err)
-		}
+	if fields["poster"] == "" {
+		fields["poster"] = projectLogoPosterURL
 	}
-	triggerPayload := map[string]any{"feed": feedName, "title": itemTitle, "action": action, "success": success, "text": rendered}
-	if err := s.sendTriggerWebhook(cfg.Notify, event, itemTitle, map[bool]string{true: "success", false: "error"}[success], rendered, triggerPayload); err != nil {
+	renderedForTrigger := ""
+	for _, ch := range cfg.Notify.EffectiveChannels() {
+		if !ch.Enabled || !channelEventEnabled(ch, event) {
+			continue
+		}
+		rendered := renderNotifyTemplate(channelTemplate(ch), fields)
+		if renderedForTrigger == "" {
+			renderedForTrigger = rendered
+		}
+		s.sendChannelMessageWithPoster(cfg, ch, rendered, meta.Poster)
+	}
+	if renderedForTrigger == "" {
+		renderedForTrigger = renderNotifyTemplate(config.DefaultNotifyTemplate(), fields)
+	}
+	triggerPayload := map[string]any{"feed": feedName, "title": itemTitle, "action": action, "success": success, "text": renderedForTrigger}
+	if err := s.sendTriggerWebhook(cfg.Notify, event, itemTitle, map[bool]string{true: "success", false: "error"}[success], renderedForTrigger, triggerPayload); err != nil {
 		log.Printf("[warning] 触发 Webhook 发送失败: %v", err)
+	}
+}
+
+func notifyEventEmoji(event string) string {
+	switch event {
+	case "added":
+		return "📥"
+	case "completed":
+		return "✅"
+	case "renamed":
+		return "✏️"
+	case "moved":
+		return "📦"
+	case "failed":
+		return "⚠️"
+	case "wash":
+		return "🧹"
+	default:
+		return "📺"
 	}
 }
 
@@ -176,7 +201,7 @@ func (s *Server) loadNotifyMeta(cfg *config.Config, feed *config.RssConfig) noti
 	cached, ok := s.notifyMetaCache[key]
 	s.coverMu.Unlock()
 	if ok && time.Now().Before(cached.Expires) {
-		return notifyMeta{Name: cached.Name, Score: cached.Score, FirstAir: cached.FirstAir, Total: cached.Total}
+		return notifyMeta{Name: cached.Name, Score: cached.Score, FirstAir: cached.FirstAir, Total: cached.Total, Poster: cached.Poster}
 	}
 	values := url.Values{}
 	values.Set("api_key", cfg.TMDB.APIKey)
@@ -186,6 +211,7 @@ func (s *Server) loadNotifyMeta(cfg *config.Config, feed *config.RssConfig) noti
 		VoteAverage      float64 `json:"vote_average"`
 		FirstAirDate     string  `json:"first_air_date"`
 		NumberOfEpisodes int     `json:"number_of_episodes"`
+		PosterPath       string  `json:"poster_path"`
 		Seasons          []struct {
 			EpisodeCount int `json:"episode_count"`
 		} `json:"seasons"`
@@ -196,6 +222,7 @@ func (s *Server) loadNotifyMeta(cfg *config.Config, feed *config.RssConfig) noti
 		meta.Score = detail.VoteAverage
 		meta.FirstAir = detail.FirstAirDate
 		meta.Total = detail.NumberOfEpisodes
+		meta.Poster = tmdbImageURL(cfg.TMDB.Image, detail.PosterPath, "w500")
 		if meta.Total <= 0 {
 			for _, season := range detail.Seasons {
 				meta.Total += season.EpisodeCount
@@ -204,7 +231,7 @@ func (s *Server) loadNotifyMeta(cfg *config.Config, feed *config.RssConfig) noti
 		if meta.Name == "" {
 			meta.Name = feed.Name
 		}
-		entry := notifyMetaEntry{Name: meta.Name, Score: meta.Score, FirstAir: meta.FirstAir, Total: meta.Total, Expires: time.Now().Add(6 * time.Hour)}
+		entry := notifyMetaEntry{Name: meta.Name, Score: meta.Score, FirstAir: meta.FirstAir, Total: meta.Total, Poster: meta.Poster, Expires: time.Now().Add(6 * time.Hour)}
 		s.coverMu.Lock()
 		if s.notifyMetaCache == nil {
 			s.notifyMetaCache = make(map[string]notifyMetaEntry)
@@ -418,7 +445,7 @@ func logNotifyError(err error) {
 // sendAddedBatch sends one compact notification for a feed that added several
 // episodes in the same run, instead of one webhook request per episode.
 func (s *Server) sendAddedBatch(cfg *config.Config, feedName, feedURL string, titles []string) {
-	if cfg == nil || (cfg.Notify.Webhook == "" && !cfg.Notify.Trigger.Enabled) || (!cfg.Notify.OnSuccess && !cfg.Notify.Trigger.Enabled) || (!notifyEventEnabled(cfg.Notify, "added") && !triggerEventEnabled(cfg.Notify, "added")) {
+	if cfg == nil {
 		return
 	}
 	lines := []string{fmt.Sprintf("AniFeed 新增 %d 集", len(titles)), "订阅：" + feedName}
@@ -436,12 +463,14 @@ func (s *Server) sendAddedBatch(cfg *config.Config, feedName, feedURL string, ti
 		return
 	}
 	text := strings.Join(lines, "\n")
-	if cfg.Notify.Webhook != "" {
-		if err := postRawNotification(cfg.Notify, text); err != nil {
-			logNotifyError(err)
+	for _, ch := range cfg.Notify.EffectiveChannels() {
+		if ch.Enabled && channelEventEnabled(ch, "added") {
+			s.sendChannelMessage(cfg, ch, text)
 		}
 	}
-	if err := s.sendTriggerWebhook(cfg.Notify, "added", feedName, "success", text, map[string]any{"feed": feedName, "titles": titles}); err != nil {
-		log.Printf("[warning] 触发 Webhook 发送失败: %v", err)
+	if config.TriggerEventEnabled(cfg.Notify, "added") {
+		if err := s.sendTriggerWebhook(cfg.Notify, "added", feedName, "success", text, map[string]any{"feed": feedName, "titles": titles}); err != nil {
+			log.Printf("[warning] 触发 Webhook 发送失败: %v", err)
+		}
 	}
 }

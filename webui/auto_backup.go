@@ -303,9 +303,6 @@ func (s *Server) sendBackupNotification(cfg *config.Config, feed config.RssConfi
 	if cfg == nil || len(groups) == 0 {
 		return
 	}
-	if !notifyEventEnabled(cfg.Notify, "backup") && !triggerEventEnabled(cfg.Notify, "backup") {
-		return
-	}
 	reasonText := "摸鱼提醒"
 	if reason == "failure" {
 		reasonText = "主 RSS 连续添加失败"
@@ -325,9 +322,9 @@ func (s *Server) sendBackupNotification(cfg *config.Config, feed config.RssConfi
 		}
 	}
 	text := strings.Join(lines, "\n")
-	if strings.TrimSpace(cfg.Notify.Webhook) != "" {
-		if err := postRawNotification(cfg.Notify, text); err != nil {
-			log.Printf("[warning] 备用 RSS 通知发送失败: %v", err)
+	for _, ch := range cfg.Notify.EffectiveChannels() {
+		if ch.Enabled && channelEventEnabled(ch, "backup") {
+			s.sendChannelMessage(cfg, ch, text)
 		}
 	}
 	payload := map[string]any{
@@ -339,7 +336,9 @@ func (s *Server) sendBackupNotification(cfg *config.Config, feed config.RssConfi
 			return out
 		}(),
 	}
-	if err := s.sendTriggerWebhook(cfg.Notify, "backup", "AniFeed 自动添加备用 RSS", "success", text, payload); err != nil {
-		log.Printf("[warning] 备用 RSS 触发 Webhook 发送失败: %v", err)
+	if config.TriggerEventEnabled(cfg.Notify, "backup") {
+		if err := s.sendTriggerWebhook(cfg.Notify, "backup", "AniFeed 自动添加备用 RSS", "success", text, payload); err != nil {
+			log.Printf("[warning] 备用 RSS 触发 Webhook 发送失败: %v", err)
+		}
 	}
 }

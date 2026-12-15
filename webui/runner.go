@@ -17,6 +17,17 @@ import (
 	"github.com/huohen92/anifeed/store"
 )
 
+type idleBackupStatus struct {
+	Name    string `json:"name,omitempty"`
+	Updated string `json:"updated,omitempty"`
+}
+
+type idleFeedStatus struct {
+	Name        string             `json:"name"`
+	MainUpdated string             `json:"main_updated,omitempty"`
+	Backups     []idleBackupStatus `json:"backups,omitempty"`
+}
+
 type notifyPayload struct {
 	Event     string               `json:"event"`
 	Title     string               `json:"title"`
@@ -28,6 +39,7 @@ type notifyPayload struct {
 	Timestamp string               `json:"timestamp"`
 	Results   []p115.FeedRunResult `json:"results,omitempty"`
 	IdleFeeds []string             `json:"idle_feeds,omitempty"`
+	IdleItems []idleFeedStatus     `json:"idle_items,omitempty"`
 	IdleDays  int                  `json:"idle_days,omitempty"`
 }
 
@@ -64,8 +76,8 @@ func (s *Server) afterRun(kind string, ag *p115.Agent, results []p115.FeedRunRes
 	}
 
 	if ag != nil && (kind == "all" || kind == "auto") && cfg.Offline.AutoClearCompleted && runErr == nil {
-		if postProcessEnabled(cfg) {
-			log.Printf("[auto] 重命名/离线后转移启用，跳过自动清理，等待后处理完成")
+		if postProcessTrackingEnabled(cfg) {
+			log.Printf("[auto] 后处理/完成通知启用，跳过自动清理，等待后处理完成")
 		} else if err := ag.OfflineClear(0); err != nil {
 			log.Printf("[warning] 自动清理已完成任务失败: %v", err)
 		} else {
@@ -74,10 +86,7 @@ func (s *Server) afterRun(kind string, ag *p115.Agent, results []p115.FeedRunRes
 	}
 
 	payload := buildNotifyPayload(kind, results, runErr)
-	skipNoChange := cfg.Notify.SkipNoChange && payload.Added == 0 && payload.Status == "success"
-	if !skipNoChange && notifyEventEnabled(cfg.Notify, "run") {
-		s.sendNotification(cfg.Notify, payload)
-	}
+	s.sendRunNotification(cfg, payload)
 	if payload.Added > 0 {
 		go s.sendAddedNotifications(cfg, results)
 	}
@@ -97,7 +106,17 @@ func (s *Server) afterRun(kind string, ag *p115.Agent, results []p115.FeedRunRes
 }
 
 func (s *Server) checkIdleFeeds(cfg *config.Config) {
-	if cfg == nil || !cfg.Notify.IdleEnabled || (!notifyEventEnabled(cfg.Notify, "idle") && !triggerEventEnabled(cfg.Notify, "idle")) || (strings.TrimSpace(cfg.Notify.Webhook) == "" && !cfg.Notify.Trigger.Enabled) {
+	if cfg == nil || !cfg.Lab.AutoBackupIdle {
+		return
+	}
+	hasIdle := config.TriggerEventEnabled(cfg.Notify, "idle")
+	for _, ch := range cfg.Notify.EffectiveChannels() {
+		if ch.Enabled && channelEventEnabled(ch, "idle") {
+			hasIdle = true
+			break
+		}
+	}
+	if !hasIdle {
 		return
 	}
 	days := cfg.Notify.IdleDays
@@ -117,6 +136,7 @@ func (s *Server) checkIdleFeeds(cfg *config.Config) {
 	now := time.Now()
 	dayKey := now.Format("2006-01-02")
 	var reminders []string
+	idleItems := []idleFeedStatus{}
 	for _, feeds := range cfg.RSS {
 		for _, feed := range feeds {
 			if !feed.IsEnabled() {
@@ -130,6 +150,16 @@ func (s *Server) checkIdleFeeds(cfg *config.Config) {
 			if markErr != nil || !first {
 				continue
 			}
+			item := idleFeedStatus{Name: feed.Name, MainUpdated: last.Format("2006-01-02")}
+			for _, group := range feed.Subgroups {
+				name := strings.TrimSpace(group.Name)
+				status := idleBackupStatus{Name: name}
+				if groupLast, ok, err := st.LatestHistoryForFeed(group.URL); err == nil && ok {
+					status.Updated = groupLast.Format("2006-01-02")
+				}
+				item.Backups = append(item.Backups, status)
+			}
+			idleItems = append(idleItems, item)
 			reminders = append(reminders, fmt.Sprintf("%s（最后更新：%s）", feed.Name, last.Format("2006-01-02")))
 		}
 	}
@@ -143,18 +173,21 @@ func (s *Server) checkIdleFeeds(cfg *config.Config) {
 		FeedCount: len(reminders),
 		Timestamp: now.Format(time.RFC3339),
 		IdleFeeds: reminders,
+		IdleItems: idleItems,
 		IdleDays:  days,
 	}
-	text := notificationText(cfg.Notify, payload)
-	if cfg.Notify.Webhook != "" {
-		if err := postRawNotification(cfg.Notify, text); err != nil {
-			log.Printf("[warning] 摸鱼提示发送失败: %v", err)
-			return
+	for _, ch := range cfg.Notify.EffectiveChannels() {
+		if ch.Enabled && channelEventEnabled(ch, "idle") {
+			s.sendChannelMessage(cfg, ch, notificationText(channelNotifyConfig(ch), payload))
 		}
-		log.Printf("[notify] 摸鱼提示已发送")
 	}
-	if err := s.sendTriggerWebhook(cfg.Notify, "idle", payload.Title, payload.Status, text, payload); err != nil {
-		log.Printf("[warning] 触发 Webhook 发送失败: %v", err)
+	if config.TriggerEventEnabled(cfg.Notify, "idle") {
+		text := notificationText(cfg.Notify, payload)
+		if err := s.sendTriggerWebhook(cfg.Notify, "idle", payload.Title, payload.Status, text, payload); err != nil {
+			log.Printf("[warning] 触发 Webhook 发送失败: %v", err)
+		} else {
+			log.Printf("[notify] 触发 Webhook 已发送 event=idle")
+		}
 	}
 }
 
@@ -162,17 +195,29 @@ func buildNotifyPayload(kind string, results []p115.FeedRunResult, runErr error)
 	payload := notifyPayload{
 		Event:     "run",
 		Status:    "success",
-		FeedCount: len(results),
+		FeedCount: 0,
 		Timestamp: time.Now().Format(time.RFC3339),
 		Results:   results,
 	}
 	var failures []string
+	feedNames := map[string]struct{}{}
 	for _, result := range results {
 		payload.Matched += result.Matched
 		payload.Added += result.Added
+		key := strings.TrimSpace(result.Name)
+		if key == "" {
+			key = strings.TrimSpace(result.URL)
+		}
+		if key != "" {
+			feedNames[key] = struct{}{}
+		}
 		if result.Error != "" {
 			failures = append(failures, result.Name+": "+result.Error)
 		}
+	}
+	payload.FeedCount = len(feedNames)
+	if payload.FeedCount == 0 {
+		payload.FeedCount = len(results)
 	}
 	switch kind {
 	case "all", "auto":
@@ -206,14 +251,32 @@ func notifyEventEnabled(cfg config.NotifyConfig, event string) bool {
 	return false
 }
 
+func (s *Server) sendRunNotification(cfg *config.Config, payload notifyPayload) {
+	if cfg == nil {
+		return
+	}
+	for _, ch := range cfg.Notify.EffectiveChannels() {
+		if !ch.Enabled || !channelEventEnabled(ch, payload.Event) {
+			continue
+		}
+		if payload.Status == "success" && payload.Added == 0 && ch.SkipNoChange {
+			continue
+		}
+		text := notificationText(channelNotifyConfig(ch), payload)
+		s.sendChannelMessage(cfg, ch, text)
+	}
+	if config.TriggerEventEnabled(cfg.Notify, payload.Event) {
+		text := notificationText(cfg.Notify, payload)
+		if err := s.sendTriggerWebhook(cfg.Notify, payload.Event, payload.Title, payload.Status, text, payload); err != nil {
+			log.Printf("[warning] 触发 Webhook 发送失败: %v", err)
+		} else {
+			log.Printf("[notify] 触发 Webhook 已发送 event=%s", payload.Event)
+		}
+	}
+}
+
 func (s *Server) sendNotification(cfg config.NotifyConfig, payload notifyPayload) {
 	if cfg.Webhook == "" && !cfg.Trigger.Enabled {
-		return
-	}
-	if payload.Status == "success" && !cfg.OnSuccess {
-		return
-	}
-	if payload.Status == "error" && !cfg.OnError {
 		return
 	}
 	text := notificationText(cfg, payload)
@@ -226,28 +289,47 @@ func (s *Server) sendNotification(cfg config.NotifyConfig, payload notifyPayload
 	}
 	if err := s.sendTriggerWebhook(cfg, payload.Event, payload.Title, payload.Status, text, payload); err != nil {
 		log.Printf("[warning] 触发 Webhook 发送失败: %v", err)
+	} else {
+		log.Printf("[notify] 触发 Webhook 已发送 event=%s", payload.Event)
 	}
 }
 
 func (s *Server) sendTestNotification() error {
+	return s.sendTestNotificationForChannel("")
+}
+
+func (s *Server) sendTestNotificationForChannel(channelID string) error {
 	cfg := s.configSnapshot()
-	if cfg == nil || cfg.Notify.Webhook == "" {
-		return fmt.Errorf("尚未配置 Webhook 地址")
+	if cfg == nil {
+		return fmt.Errorf("配置尚未加载")
 	}
-	payload := notifyPayload{
-		Event:     "test",
-		Title:     "AniFeed 测试通知",
-		Status:    "success",
-		FeedCount: 2,
-		Matched:   3,
-		Added:     2,
-		Timestamp: time.Now().Format(time.RFC3339),
-		Results: []p115.FeedRunResult{
-			{Name: "青之箱", Matched: 2, Added: 1, AddedTitles: []string{"[LoliHouse] 青之箱 - 06"}},
-			{Name: "佐佐木与文鸟小哔", Matched: 1, Added: 1, AddedTitles: []string{"[ANi] 佐佐木与文鸟小哔 - 07"}},
-		},
+	channels := cfg.Notify.EffectiveChannels()
+	var channel config.NotifyChannel
+	found := false
+	for _, ch := range channels {
+		if strings.TrimSpace(channelID) == "" || ch.ID == channelID {
+			channel = ch
+			found = true
+			break
+		}
 	}
-	return postRawNotification(cfg.Notify, notificationText(cfg.Notify, payload))
+	if !found {
+		return fmt.Errorf("通知渠道不存在")
+	}
+	template := channelTemplate(channel)
+	fields := map[string]string{
+		"eventEmoji": notifyEventEmoji("added"), "action": "添加至云下载", "title": "青之箱",
+		"score": "8.2", "themoviedbName": "青之箱", "bgmUrl": "https://bgm.tv/subject/548156",
+		"season": "1", "episode": "6", "subgroup": "LoliHouse", "currentEpisodeNumber": "6",
+		"totalEpisodeNumber": "37", "year": "2026", "month": "11", "date": "27",
+		"text": "[LoliHouse] 青之箱 - 06", "bgmEpisodeTitle": "第6集", "poster": projectLogoPosterURL, "failureCount": "0",
+	}
+	rendered := renderNotifyTemplate(template, fields)
+	if strings.EqualFold(strings.TrimSpace(channel.Type), "wecom_ws") {
+		return s.sendChannelText(cfg, channel, stripPosterLine(rendered))
+	}
+	s.sendChannelMessageWithPoster(cfg, channel, rendered, fields["poster"])
+	return nil
 }
 
 func postNotification(cfg config.NotifyConfig, payload notifyPayload) error {
@@ -288,51 +370,147 @@ func notificationText(cfg config.NotifyConfig, payload notifyPayload) string {
 		status = "失败"
 	}
 	lines := []string{payload.Title}
-	if len(payload.IdleFeeds) > 0 {
-		lines = append(lines, fmt.Sprintf("超过 %d 天未更新：", payload.IdleDays))
+	if len(payload.IdleItems) > 0 {
+		idlePrefix := ""
+		if cfg.EmojiEnabled {
+			idlePrefix = "💤 "
+		}
+		lines = append(lines, fmt.Sprintf("%s超过 %d 天未更新：", idlePrefix, payload.IdleDays))
+		for _, item := range payload.IdleItems {
+			mainDate := item.MainUpdated
+			if mainDate == "" {
+				mainDate = "无记录"
+			}
+			if len(item.Backups) == 0 {
+				lines = append(lines, fmt.Sprintf("- %s（最后更新：%s）", item.Name, mainDate))
+				continue
+			}
+			lines = append(lines, fmt.Sprintf("- %s-- 主RSS（最后更新：%s）", item.Name, mainDate))
+			for _, backup := range item.Backups {
+				label := "备RSS"
+				if strings.TrimSpace(backup.Name) != "" {
+					label += "：" + strings.TrimSpace(backup.Name)
+				}
+				if backup.Updated == "" {
+					lines = append(lines, "- "+item.Name+"-- "+label+"（无记录）")
+				} else {
+					lines = append(lines, "- "+item.Name+"-- "+label+"（最后更新："+backup.Updated+"）")
+				}
+			}
+		}
+	} else if len(payload.IdleFeeds) > 0 {
+		idlePrefix := ""
+		if cfg.EmojiEnabled {
+			idlePrefix = "💤 "
+		}
+		lines = append(lines, fmt.Sprintf("%s超过 %d 天未更新：", idlePrefix, payload.IdleDays))
 		for _, feed := range payload.IdleFeeds {
 			lines = append(lines, "- "+feed)
 		}
 	}
 	if sections["summary"] {
-		lines = append(lines,
-			"状态："+status,
-			fmt.Sprintf("订阅 %d · 发现 %d · 提交 %d", payload.FeedCount, payload.Matched, payload.Added),
-		)
+		statusLine := "状态：" + status
+		summaryLine := fmt.Sprintf("订阅 %d · 发现 %d · 提交 %d", payload.FeedCount, payload.Matched, payload.Added)
+		if cfg.EmojiEnabled {
+			if status == "成功" {
+				statusLine = "✅ " + statusLine
+			} else {
+				statusLine = "❌ " + statusLine
+			}
+			summaryLine = "📊 " + summaryLine
+		}
+		lines = append(lines, statusLine, summaryLine)
 	}
 	if sections["time"] && payload.Timestamp != "" {
-		lines = append(lines, "时间："+formatNotificationTime(payload.Timestamp))
+		timeLine := "时间：" + formatNotificationTime(payload.Timestamp)
+		if cfg.EmojiEnabled {
+			timeLine = "🕒 " + timeLine
+		}
+		lines = append(lines, timeLine)
 	}
 	if sections["details"] && len(payload.Results) > 0 {
-		var details []string
+		type detailGroup struct {
+			name        string
+			added       int
+			matched     int
+			mainAdded   int
+			backupAdded int
+			hasBackup   bool
+			titles      []string
+			seenTitles  map[string]struct{}
+		}
+		groups := map[string]*detailGroup{}
+		var order []string
 		for _, result := range payload.Results {
-			name := result.Name
-			if name == "" {
-				name = result.URL
+			key := strings.TrimSpace(result.Name)
+			if key == "" {
+				key = strings.TrimSpace(result.URL)
 			}
-			parts := make([]string, 0, 2)
-			if result.Added > 0 {
-				parts = append(parts, fmt.Sprintf("提交 %d", result.Added))
-			} else if result.Matched > 0 {
-				parts = append(parts, fmt.Sprintf("发现 %d", result.Matched))
-			}
-			if len(parts) == 0 {
+			if key == "" {
 				continue
 			}
-			details = append(details, "- "+name+"："+strings.Join(parts, "，"))
+			group, ok := groups[key]
+			if !ok {
+				group = &detailGroup{name: key, seenTitles: map[string]struct{}{}}
+				groups[key] = group
+				order = append(order, key)
+			}
+			group.added += result.Added
+			group.matched += result.Matched
+			if result.Role == "backup" {
+				group.backupAdded += result.Added
+				group.hasBackup = true
+			} else {
+				group.mainAdded += result.Added
+			}
 			for _, title := range result.AddedTitles {
 				title = strings.TrimSpace(title)
 				if title == "" {
 					continue
 				}
+				if _, exists := group.seenTitles[title]; exists {
+					continue
+				}
+				group.seenTitles[title] = struct{}{}
 				if len([]rune(title)) > 64 {
 					title = string([]rune(title)[:64]) + "…"
 				}
+				group.titles = append(group.titles, title)
+			}
+		}
+		var details []string
+		for _, key := range order {
+			group := groups[key]
+			if group.added == 0 && group.matched == 0 {
+				continue
+			}
+			parts := make([]string, 0, 2)
+			if group.added > 0 {
+				parts = append(parts, fmt.Sprintf("提交 %d", group.added))
+			} else {
+				parts = append(parts, fmt.Sprintf("发现 %d", group.matched))
+			}
+			if group.hasBackup && group.backupAdded > 0 {
+				sources := make([]string, 0, 2)
+				if group.mainAdded > 0 {
+					sources = append(sources, fmt.Sprintf("主 %d", group.mainAdded))
+				}
+				sources = append(sources, fmt.Sprintf("备 %d", group.backupAdded))
+				if len(sources) > 0 {
+					parts[0] += "（" + strings.Join(sources, " / ") + "）"
+				}
+			}
+			details = append(details, "- "+group.name+"："+strings.Join(parts, "，"))
+			for _, title := range group.titles {
 				details = append(details, "  "+title)
 			}
 		}
 		if len(details) > 0 {
-			lines = append(lines, "", "更新：")
+			updateLabel := "更新："
+			if cfg.EmojiEnabled {
+				updateLabel = "📺 " + updateLabel
+			}
+			lines = append(lines, "", updateLabel)
 			lines = append(lines, details...)
 		}
 	}
@@ -346,13 +524,20 @@ func notificationText(cfg config.NotifyConfig, payload notifyPayload) string {
 			if name == "" {
 				name = result.URL
 			}
+			if result.Role == "backup" {
+				name += "（备用）"
+			}
 			errors = append(errors, "- "+name+"："+friendlyNotifyError(result.Error, result.URL))
 		}
 		if len(errors) == 0 && payload.Error != "" {
 			errors = append(errors, "- "+friendlyNotifyError(payload.Error, ""))
 		}
 		if len(errors) > 0 {
-			lines = append(lines, "", "错误：")
+			errorLabel := "错误："
+			if cfg.EmojiEnabled {
+				errorLabel = "⚠️ " + errorLabel
+			}
+			lines = append(lines, "", errorLabel)
 			lines = append(lines, errors...)
 		}
 	}

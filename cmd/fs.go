@@ -68,7 +68,7 @@ func initFsSession(ctx context.Context, cmd *cobra.Command) *cloudfs.Session {
 		ChunkSize:     cfg.P115.ChunkSize,
 		CooldownMinMs: cfg.P115.CooldownMinMs,
 		CooldownMaxMs: cfg.P115.CooldownMaxMs,
-		PostProcess:   cfg.Rename.Enabled || cfg.Offline.DualFolder,
+		PostProcess:   cfg.Rename.Enabled || cfg.Offline.DualFolder || config.PostProcessNotifyEnabled(cfg),
 		OnePerEpisode: cfg.Offline.OnePerEpisode,
 		DatabasePath:  cfg.Database.Path,
 	})

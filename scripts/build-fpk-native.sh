@@ -4,16 +4,31 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-if ! command -v fnpack >/dev/null 2>&1; then
+FNPACK_BIN="${FNPACK:-}"
+if [ -z "$FNPACK_BIN" ]; then
+  for candidate in .signing/fnpack-1.3.4 .signing/fnpack; do
+    if [ -x "$candidate" ]; then FNPACK_BIN="$candidate"; break; fi
+  done
+fi
+if [ -z "$FNPACK_BIN" ]; then FNPACK_BIN="$(command -v fnpack || true)"; fi
+if [ -z "$FNPACK_BIN" ]; then
   echo "fnpack is required: https://developer.fnnas.com/docs/cli/fnpack" >&2
   exit 1
+fi
+if ! "$FNPACK_BIN" build --help 2>&1 | grep -q -- '--cert'; then
+  echo "fnpack 1.3.4+ is required for signed FPK builds: https://developer.fnnas.com/docs/cli/fnpack" >&2
+  exit 1
+fi
+SIGN_ARGS=()
+if [ -f "${FNPACK_KEY:-.signing/developer.key}" ] && [ -f "${FNPACK_CERT:-.signing/developer.crt}" ]; then
+  SIGN_ARGS=(--key "${FNPACK_KEY:-.signing/developer.key}" --cert "${FNPACK_CERT:-.signing/developer.crt}")
 fi
 if ! command -v musl-gcc >/dev/null 2>&1; then
   echo "musl-gcc is required (Debian: apt install musl-tools)" >&2
   exit 1
 fi
 
-BINARY_VERSION="${BINARY_VERSION:-0.3.13}"
+BINARY_VERSION="${BINARY_VERSION:-0.3.15}"
 VERSION="$(sed -n 's/^version[[:space:]]*=[[:space:]]*//p' fpk-native/manifest | head -n 1 | tr -d '[:space:]')"
 [ -n "$VERSION" ] || { echo "cannot read version from fpk-native/manifest" >&2; exit 1; }
 
@@ -24,6 +39,6 @@ ${GO:-go} build -trimpath \
   -o fpk-native/app/bin/anifeed .
 
 mkdir -p dist
-fnpack build --directory fpk-native
+"$FNPACK_BIN" build "${SIGN_ARGS[@]}" --directory fpk-native
 mv -f anifeed.fpk "dist/AniFeed-${VERSION}-x86-native.fpk"
 echo "built: dist/AniFeed-${VERSION}-x86-native.fpk"

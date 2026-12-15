@@ -24,5 +24,5 @@ type LabConfig struct {
 
 // DefaultLabConfig returns safe defaults for experimental features.
 func DefaultLabConfig() LabConfig {
-	return LabConfig{}
+	return LabConfig{MultiSubgroup: true}
 }

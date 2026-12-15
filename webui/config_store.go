@@ -19,14 +19,16 @@ type EditableAuth struct {
 
 // EditableServer is the [server] section exposed to the UI.
 type EditableServer struct {
-	Host         string `json:"host"`
-	Port         int    `json:"port"`
-	AccessToken  string `json:"access_token"`
-	AuthEnabled  bool   `json:"auth_enabled"`
-	AuthUsername string `json:"auth_username"`
-	AuthPassword string `json:"auth_password"`
-	passwordHash string
-	passwordSalt string
+	Host             string   `json:"host"`
+	Port             int      `json:"port"`
+	AccessToken      string   `json:"access_token"`
+	AuthEnabled      bool     `json:"auth_enabled"`
+	AuthUsername     string   `json:"auth_username"`
+	AuthPassword     string   `json:"auth_password"`
+	LoginMaxAttempts int      `json:"login_max_attempts"`
+	LoginWhitelist   []string `json:"login_whitelist"`
+	passwordHash     string
+	passwordSalt     string
 }
 
 // EditableDatabase is the [database] section exposed to the UI.
@@ -122,21 +124,71 @@ type EditableTriggerWebhook struct {
 	TimeoutSeconds int      `json:"timeout_seconds"`
 }
 
+// EditableNotifyChannel is one independently configurable notification channel.
+type EditableNotifyChannel struct {
+	ID                   string   `json:"id"`
+	Name                 string   `json:"name"`
+	Enabled              bool     `json:"enabled"`
+	Type                 string   `json:"type"`
+	Webhook              string   `json:"webhook"`
+	Content              []string `json:"content"`
+	Events               []string `json:"events"`
+	IdleEnabled          bool     `json:"idle_enabled"`
+	IdleDays             int      `json:"idle_days"`
+	Template             string   `json:"template"`
+	TemplateWebhook      string   `json:"template_webhook"`
+	TemplateWeCom        string   `json:"template_wecom"`
+	TemplateTelegram     string   `json:"template_telegram"`
+	TemplateWeComApp     string   `json:"template_wecom_app"`
+	EmojiEnabled         bool     `json:"emoji_enabled"`
+	SkipNoChange         bool     `json:"skip_no_change"`
+	PosterEnabled        bool     `json:"poster_enabled"`
+	HourlyEnabled        bool     `json:"hourly_enabled"`
+	HourlyHours          []int    `json:"hourly_hours"`
+	TelegramAPI          string   `json:"telegram_api"`
+	TelegramToken        string   `json:"telegram_token"`
+	TelegramChatIDs      string   `json:"telegram_chat_ids"`
+	TelegramUseAI        bool     `json:"telegram_use_ai"`
+	TelegramBot          bool     `json:"telegram_bot"`
+	WeComMode            string   `json:"wecom_mode"`
+	WeComAppBaseURL      string   `json:"wecom_app_base_url"`
+	WeComAppCorpID       string   `json:"wecom_app_corp_id"`
+	WeComAppAgentID      string   `json:"wecom_app_agent_id"`
+	WeComAppSecret       string   `json:"wecom_app_secret"`
+	WeComAppToUser       string   `json:"wecom_app_to_user"`
+	WeComCallbackEnabled bool     `json:"wecom_callback_enabled"`
+	WeComCallbackToken   string   `json:"wecom_callback_token"`
+	WeComCallbackAESKey  string   `json:"wecom_callback_aes_key"`
+	WeComUseAI           bool     `json:"wecom_use_ai"`
+	WeComAIThinking      bool     `json:"wecom_ai_thinking"`
+	WeComMenu            string   `json:"wecom_menu"`
+	WeComBotID           string   `json:"wecom_bot_id"`
+	WeComBotSecret       string   `json:"wecom_bot_secret"`
+	WeComBotChatIDs      string   `json:"wecom_bot_chat_ids"`
+	WeComBotWSURL        string   `json:"wecom_bot_ws_url"`
+	TriggerMethod        string   `json:"trigger_method"`
+	TriggerHeaders       string   `json:"trigger_headers"`
+	TriggerContentType   string   `json:"trigger_content_type"`
+	TriggerBody          string   `json:"trigger_body"`
+}
+
 type EditableNotify struct {
-	Type                   string                 `json:"type"`
-	Webhook                string                 `json:"webhook"`
-	Content                []string               `json:"content"`
-	Events                 []string               `json:"events"`
-	OnSuccess              bool                   `json:"on_success"`
-	OnError                bool                   `json:"on_error"`
-	IdleEnabled            bool                   `json:"idle_enabled"`
-	IdleDays               int                    `json:"idle_days"`
-	Template               string                 `json:"template"`
-	DownloadTimeoutMinutes int                    `json:"download_timeout_minutes"`
-	SkipNoChange           bool                   `json:"skip_no_change"`
-	HourlyEnabled          bool                   `json:"hourly_enabled"`
-	HourlyHours            []int                  `json:"hourly_hours"`
-	Trigger                EditableTriggerWebhook `json:"trigger"`
+	Type                   string                  `json:"type"`
+	Webhook                string                  `json:"webhook"`
+	Content                []string                `json:"content"`
+	Events                 []string                `json:"events"`
+	OnSuccess              bool                    `json:"on_success"`
+	OnError                bool                    `json:"on_error"`
+	IdleEnabled            bool                    `json:"idle_enabled"`
+	IdleDays               int                     `json:"idle_days"`
+	Template               string                  `json:"template"`
+	EmojiEnabled           bool                    `json:"emoji_enabled"`
+	DownloadTimeoutMinutes int                     `json:"download_timeout_minutes"`
+	SkipNoChange           bool                    `json:"skip_no_change"`
+	HourlyEnabled          bool                    `json:"hourly_enabled"`
+	HourlyHours            []int                   `json:"hourly_hours"`
+	Trigger                EditableTriggerWebhook  `json:"trigger"`
+	Channels               []EditableNotifyChannel `json:"channels"`
 }
 
 // EditableLab holds experimental settings.
@@ -173,6 +225,14 @@ type EditableSubgroup struct {
 }
 
 // EditableAI is the AI assistant configuration.
+type EditableTelegram struct {
+	Enabled        bool     `json:"enabled"`
+	Token          string   `json:"token"`
+	API            string   `json:"api"`
+	AllowedChatIDs []string `json:"allowed_chat_ids"`
+	UseAI          bool     `json:"use_ai"`
+}
+
 type EditableAI struct {
 	Enabled    bool   `json:"enabled"`
 	Provider   string `json:"provider"`
@@ -264,6 +324,7 @@ type EditableConfig struct {
 	Auto         EditableAuto            `json:"auto"`
 	Notify       EditableNotify          `json:"notify"`
 	AI           EditableAI              `json:"ai"`
+	Telegram     EditableTelegram        `json:"telegram"`
 	Lab          EditableLab             `json:"lab"`
 	Downloader   EditableDownloaders     `json:"downloader"`
 	RSS          []EditableRSS           `json:"rss"`
@@ -309,11 +370,12 @@ func (s *Server) loadEditable() (*ConfigResponse, error) {
 	ec := &EditableConfig{
 		Auth: EditableAuth{Cookies: cfg.Auth.Cookies},
 		Server: EditableServer{
-			Host:         cfg.Server.Host,
-			Port:         cfg.Server.Port,
-			AccessToken:  cfg.Server.AccessToken,
-			AuthEnabled:  cfg.Server.AuthEnabled,
-			AuthUsername: cfg.Server.AuthUsername,
+			Host:             cfg.Server.Host,
+			Port:             cfg.Server.Port,
+			AccessToken:      cfg.Server.AccessToken,
+			AuthEnabled:      cfg.Server.AuthEnabled,
+			AuthUsername:     cfg.Server.AuthUsername,
+			LoginMaxAttempts: cfg.Server.LoginMaxAttempts, LoginWhitelist: append([]string(nil), cfg.Server.LoginWhitelist...),
 			passwordHash: cfg.Server.AuthPasswordHash,
 			passwordSalt: cfg.Server.AuthPasswordSalt,
 		},
@@ -386,10 +448,12 @@ func (s *Server) loadEditable() (*ConfigResponse, error) {
 			IdleEnabled:            cfg.Notify.IdleEnabled,
 			IdleDays:               cfg.Notify.IdleDays,
 			Template:               cfg.Notify.Template,
+			EmojiEnabled:           cfg.Notify.EmojiEnabled,
 			DownloadTimeoutMinutes: cfg.Notify.DownloadTimeoutMinutes,
 			SkipNoChange:           cfg.Notify.SkipNoChange,
 			HourlyEnabled:          cfg.Notify.HourlyEnabled,
 			HourlyHours:            append([]int(nil), cfg.Notify.HourlyHours...),
+			Channels:               editableNotifyChannels(cfg.Notify.EffectiveChannels()),
 			Trigger: EditableTriggerWebhook{
 				Enabled: cfg.Notify.Trigger.Enabled, URL: cfg.Notify.Trigger.URL, Method: cfg.Notify.Trigger.Method,
 				Headers: cfg.Notify.Trigger.Headers, ContentType: cfg.Notify.Trigger.ContentType, Body: cfg.Notify.Trigger.Body,
@@ -418,6 +482,10 @@ func (s *Server) loadEditable() (*ConfigResponse, error) {
 		AI: EditableAI{
 			Enabled: cfg.AI.Enabled, Provider: cfg.AI.Provider, BaseURL: cfg.AI.BaseURL,
 			APIKey: cfg.AI.APIKey, Model: cfg.AI.Model, Permission: cfg.AI.Permission,
+		},
+		Telegram: EditableTelegram{
+			Enabled: cfg.Telegram.Enabled, Token: cfg.Telegram.Token, API: cfg.Telegram.API,
+			AllowedChatIDs: append([]string{}, cfg.Telegram.AllowedChatIDs...), UseAI: cfg.Telegram.UseAI,
 		},
 		Downloader: EditableDownloaders{
 			Primary115: EditableDownloader{
@@ -829,6 +897,7 @@ func buildTOMLConfig(ec *EditableConfig, configPath string) (*config.TOMLConfig,
 			AuthUsername:     authUsername,
 			AuthPasswordHash: authHash,
 			AuthPasswordSalt: authSalt,
+			LoginMaxAttempts: ec.Server.LoginMaxAttempts, LoginWhitelist: normalizeEditableStrings(ec.Server.LoginWhitelist),
 		},
 		Database: config.TOMLDatabaseConfig{Path: dbPath},
 		P115: config.TOMLP115Config{
@@ -904,10 +973,12 @@ func buildTOMLConfig(ec *EditableConfig, configPath string) (*config.TOMLConfig,
 			IdleEnabled:            ec.Notify.IdleEnabled,
 			IdleDays:               ec.Notify.IdleDays,
 			Template:               ec.Notify.Template,
+			EmojiEnabled:           &ec.Notify.EmojiEnabled,
 			DownloadTimeoutMinutes: ec.Notify.DownloadTimeoutMinutes,
 			SkipNoChange:           ec.Notify.SkipNoChange,
 			HourlyEnabled:          ec.Notify.HourlyEnabled,
 			HourlyHours:            append([]int(nil), ec.Notify.HourlyHours...),
+			Channels:               editableToTOMLChannels(ec.Notify.Channels),
 			Trigger: config.TOMLTriggerWebhookConfig{
 				Enabled: ec.Notify.Trigger.Enabled, URL: strings.TrimSpace(ec.Notify.Trigger.URL), Method: stringOrDefault(ec.Notify.Trigger.Method, "POST"),
 				Headers: ec.Notify.Trigger.Headers, ContentType: stringOrDefault(ec.Notify.Trigger.ContentType, "application/json"),
@@ -918,6 +989,10 @@ func buildTOMLConfig(ec *EditableConfig, configPath string) (*config.TOMLConfig,
 			Enabled: ec.AI.Enabled, Provider: strings.TrimSpace(ec.AI.Provider),
 			BaseURL: strings.TrimSpace(ec.AI.BaseURL), APIKey: strings.TrimSpace(ec.AI.APIKey),
 			Model: strings.TrimSpace(ec.AI.Model), Permission: strings.TrimSpace(ec.AI.Permission),
+		},
+		Telegram: config.TOMLTelegramConfig{
+			Enabled: ec.Telegram.Enabled, Token: strings.TrimSpace(ec.Telegram.Token), API: strings.TrimSpace(ec.Telegram.API),
+			AllowedChatIDs: normalizeEditableStrings(ec.Telegram.AllowedChatIDs), UseAI: &ec.Telegram.UseAI,
 		},
 		Downloader: config.TOMLDownloadersConfig{
 			Primary115: config.TOMLDownloaderConfig{
@@ -1056,6 +1131,43 @@ func buildTOMLConfig(ec *EditableConfig, configPath string) (*config.TOMLConfig,
 		tc.Sites[host] = config.TOMLSiteConfig{HTTPSAgent: site.HTTPSAgent, Headers: headers}
 	}
 
+	tc.Telegram.Enabled = false
+	for _, ch := range tc.Notify.Channels {
+		if !strings.EqualFold(strings.TrimSpace(ch.Type), "telegram") || !ch.TelegramBot || !ch.Enabled {
+			continue
+		}
+		tc.Telegram = config.TOMLTelegramConfig{
+			Enabled: true, Token: strings.TrimSpace(ch.TelegramToken),
+			API: strings.TrimSpace(ch.TelegramAPI), AllowedChatIDs: append([]string(nil), ch.TelegramChatIDs...),
+			UseAI: &ch.TelegramUseAI,
+		}
+		break
+	}
+	tc.Notify.Trigger = config.TOMLTriggerWebhookConfig{Enabled: false}
+	for _, ch := range tc.Notify.Channels {
+		if !strings.EqualFold(strings.TrimSpace(ch.Type), "trigger") {
+			continue
+		}
+		method := strings.ToUpper(strings.TrimSpace(ch.TriggerMethod))
+		if method == "" {
+			method = "POST"
+		}
+		contentType := strings.TrimSpace(ch.TriggerContentType)
+		if contentType == "" {
+			contentType = "application/json"
+		}
+		body := ch.TriggerBody
+		if strings.TrimSpace(body) == "" {
+			body = config.DefaultTriggerWebhookConfig().Body
+		}
+		events := ch.Events
+		tc.Notify.Trigger = config.TOMLTriggerWebhookConfig{
+			Enabled: ch.Enabled, URL: strings.TrimSpace(ch.Webhook), Method: method,
+			Headers: ch.TriggerHeaders, ContentType: contentType, Body: body,
+			Events: events, TimeoutSeconds: 10,
+		}
+		break
+	}
 	return tc, cookiesAbs, nil
 }
 
@@ -1181,7 +1293,7 @@ func normalizeEditableHours(values []int) []int {
 }
 
 func normalizeEditableEvents(values []string) []string {
-	allowed := map[string]bool{"run": true, "added": true, "completed": true, "failed": true, "idle": true, "hourly": true, "wash": true}
+	allowed := map[string]bool{"run": true, "added": true, "completed": true, "renamed": true, "moved": true, "failed": true, "backup": true, "idle": true, "hourly": true, "wash": true}
 	seen := map[string]bool{}
 	result := make([]string, 0, len(values))
 	for _, value := range values {
@@ -1235,4 +1347,77 @@ func timeoutOrDefault(value, fallback int) int {
 		return fallback
 	}
 	return value
+}
+
+func normalizeEditableStrings(values []string) []string {
+	out := make([]string, 0, len(values))
+	seen := map[string]bool{}
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		if value == "" || seen[value] {
+			continue
+		}
+		seen[value] = true
+		out = append(out, value)
+	}
+	return out
+}
+
+func editableNotifyChannels(channels []config.NotifyChannel) []EditableNotifyChannel {
+	out := make([]EditableNotifyChannel, 0, len(channels))
+	for _, ch := range channels {
+		out = append(out, EditableNotifyChannel{
+			ID: ch.ID, Name: ch.Name, Enabled: ch.Enabled, Type: ch.Type, Webhook: ch.Webhook,
+			Content: append([]string(nil), ch.Content...), Events: append([]string(nil), ch.Events...),
+			IdleEnabled: ch.IdleEnabled, IdleDays: ch.IdleDays, Template: ch.Template,
+			TemplateWebhook: ch.TemplateWebhook, TemplateWeCom: ch.TemplateWeCom,
+			TemplateTelegram: ch.TemplateTelegram, TemplateWeComApp: ch.TemplateWeComApp,
+			EmojiEnabled: ch.EmojiEnabled, SkipNoChange: ch.SkipNoChange, PosterEnabled: ch.PosterEnabled,
+			HourlyEnabled: ch.HourlyEnabled, HourlyHours: append([]int(nil), ch.HourlyHours...),
+			TelegramAPI: ch.TelegramAPI, TelegramToken: ch.TelegramToken,
+			TelegramChatIDs: strings.Join(ch.TelegramChatIDs, ", "), TelegramUseAI: ch.TelegramUseAI,
+			TelegramBot: ch.TelegramBot, WeComMode: ch.WeComMode, WeComAppBaseURL: ch.WeComAppBaseURL, WeComAppCorpID: ch.WeComAppCorpID,
+			WeComAppAgentID: ch.WeComAppAgentID, WeComAppSecret: ch.WeComAppSecret, WeComAppToUser: ch.WeComAppToUser, WeComCallbackEnabled: ch.WeComCallbackEnabled, WeComCallbackToken: ch.WeComCallbackToken, WeComCallbackAESKey: ch.WeComCallbackAESKey, WeComUseAI: ch.WeComUseAI, WeComAIThinking: ch.WeComAIThinking, WeComMenu: ch.WeComMenu, WeComBotID: ch.WeComBotID, WeComBotSecret: ch.WeComBotSecret, WeComBotChatIDs: strings.Join(ch.WeComBotChatIDs, ", "), WeComBotWSURL: ch.WeComBotWSURL, TriggerMethod: ch.TriggerMethod, TriggerHeaders: ch.TriggerHeaders, TriggerContentType: ch.TriggerContentType, TriggerBody: ch.TriggerBody,
+		})
+	}
+	return out
+}
+
+func splitChatIDs(value string) []string {
+	out := make([]string, 0)
+	for _, id := range strings.FieldsFunc(value, func(r rune) bool { return r == ',' || r == '，' || r == ' ' || r == '\n' || r == '\r' || r == '\t' }) {
+		if value := strings.TrimSpace(id); value != "" {
+			out = append(out, value)
+		}
+	}
+	return out
+}
+
+func editableToTOMLChannels(channels []EditableNotifyChannel) []config.TOMLNotifyChannel {
+	out := make([]config.TOMLNotifyChannel, 0, len(channels))
+	for _, ch := range channels {
+		chatIDs := make([]string, 0)
+		for _, id := range strings.FieldsFunc(ch.TelegramChatIDs, func(r rune) bool { return r == ',' || r == '，' || r == ' ' || r == '\n' || r == '\r' || r == '\t' }) {
+			if value := strings.TrimSpace(id); value != "" {
+				chatIDs = append(chatIDs, value)
+			}
+		}
+		out = append(out, config.TOMLNotifyChannel{
+			ID: ch.ID, Name: ch.Name, Enabled: ch.Enabled, Type: ch.Type, Webhook: ch.Webhook,
+			Content: nonEmptyRules(ch.Content), Events: normalizeEditableEvents(ch.Events),
+			IdleEnabled: ch.IdleEnabled, IdleDays: ch.IdleDays, Template: ch.Template,
+			TemplateWebhook: ch.TemplateWebhook, TemplateWeCom: ch.TemplateWeCom,
+			TemplateTelegram: ch.TemplateTelegram, TemplateWeComApp: ch.TemplateWeComApp,
+			EmojiEnabled: ch.EmojiEnabled, SkipNoChange: ch.SkipNoChange, PosterEnabled: ch.PosterEnabled,
+			HourlyEnabled: ch.HourlyEnabled, HourlyHours: normalizeEditableHours(ch.HourlyHours),
+			TelegramAPI: strings.TrimSpace(ch.TelegramAPI), TelegramToken: strings.TrimSpace(ch.TelegramToken),
+			TelegramChatIDs: chatIDs, TelegramUseAI: ch.TelegramUseAI, TelegramBot: ch.TelegramBot, WeComMode: ch.WeComMode,
+			WeComAppBaseURL: ch.WeComAppBaseURL, WeComAppCorpID: ch.WeComAppCorpID,
+			WeComAppAgentID: ch.WeComAppAgentID, WeComAppSecret: ch.WeComAppSecret, WeComAppToUser: ch.WeComAppToUser,
+			WeComCallbackEnabled: ch.WeComCallbackEnabled, WeComCallbackToken: ch.WeComCallbackToken, WeComCallbackAESKey: ch.WeComCallbackAESKey,
+			WeComUseAI: ch.WeComUseAI, WeComAIThinking: ch.WeComAIThinking, WeComMenu: ch.WeComMenu, WeComBotID: ch.WeComBotID, WeComBotSecret: ch.WeComBotSecret, WeComBotChatIDs: splitChatIDs(ch.WeComBotChatIDs), WeComBotWSURL: ch.WeComBotWSURL,
+			TriggerMethod: ch.TriggerMethod, TriggerHeaders: ch.TriggerHeaders, TriggerContentType: ch.TriggerContentType, TriggerBody: ch.TriggerBody,
+		})
+	}
+	return out
 }

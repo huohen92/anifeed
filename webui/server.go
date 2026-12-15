@@ -93,6 +93,15 @@ type Server struct {
 	qbFallbackStarted  map[string]bool
 	aiMu               sync.Mutex
 	aiPending          map[string]aiPendingAction
+	telegramMu         sync.Mutex
+	telegramStarted    bool
+	telegramCancel     context.CancelFunc
+	telegramWake       chan struct{}
+	telegramGeneration uint64
+	telegramHistory    map[int64][]aiMessage
+	wecomAIHistory     map[string][]aiMessage
+	wecomBotMu         sync.Mutex
+	wecomBotRuntimes   map[string]*wecomBotRuntime
 	startedAt          time.Time
 	httpSrv            *http.Server
 	versionText        string
@@ -109,21 +118,25 @@ func New(cfg *config.Config, source *config.ConfigSource) *Server {
 	}
 	_, err := os.Stat(path)
 	s := &Server{
-		cfg:             cfg,
-		source:          source,
-		configPath:      path,
-		configExists:    err == nil,
-		qrSessions:      make(map[string]*qrSession),
-		tmdbCache:       make(map[string]tmdbEpisodesCacheEntry),
-		covers:          make(map[string]coverEntry),
-		weekdays:        make(map[string]weekdayCacheEntry),
-		notifyMetaCache: make(map[string]notifyMetaEntry),
-		episodeTitles:   make(map[string]string),
-		logBuf:          NewLogBuffer(800),
-		jobs:            newJobManager(),
-		authSessions:    make(map[string]authSession),
-		startedAt:       time.Now(),
-		versionText:     version.Version,
+		cfg:              cfg,
+		source:           source,
+		configPath:       path,
+		configExists:     err == nil,
+		qrSessions:       make(map[string]*qrSession),
+		tmdbCache:        make(map[string]tmdbEpisodesCacheEntry),
+		covers:           make(map[string]coverEntry),
+		weekdays:         make(map[string]weekdayCacheEntry),
+		notifyMetaCache:  make(map[string]notifyMetaEntry),
+		episodeTitles:    make(map[string]string),
+		logBuf:           NewLogBuffer(800),
+		jobs:             newJobManager(),
+		authSessions:     make(map[string]authSession),
+		telegramHistory:  make(map[int64][]aiMessage),
+		wecomAIHistory:   make(map[string][]aiMessage),
+		wecomBotRuntimes: make(map[string]*wecomBotRuntime),
+		telegramWake:     make(chan struct{}),
+		startedAt:        time.Now(),
+		versionText:      version.Version,
 	}
 	s.loadAuthSessions()
 	s.loadTMDBDiskCache()
@@ -145,6 +158,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/status", s.handleStatus)
 	mux.HandleFunc("GET /api/config", s.handleGetConfig)
 	mux.HandleFunc("PUT /api/config", s.handlePutConfig)
+	mux.HandleFunc("POST /api/notify/channel", s.handleSaveNotifyChannel)
+	mux.HandleFunc("POST /api/notify/wecom/menu", s.handleWeComMenu)
+	mux.HandleFunc("POST /api/notify/wecom/ws/qr/start", s.handleWeComBotQRStart)
+	mux.HandleFunc("GET /api/notify/wecom/ws/qr/poll", s.handleWeComBotQRPoll)
 	mux.HandleFunc("GET /api/config/raw", s.handleGetRawConfig)
 	mux.HandleFunc("PUT /api/config/raw", s.handlePutRawConfig)
 	mux.HandleFunc("GET /api/feeds", s.handleGetFeeds)
@@ -197,6 +214,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/ai/chat", s.handleAIChat)
 	mux.HandleFunc("/api/ai/models", s.handleAIModels)
 	mux.HandleFunc("/api/ai/test", s.handleAITest)
+	mux.HandleFunc("/api/telegram/test", s.handleTelegramTest)
 	mux.HandleFunc("/api/feeds/subgroup-resolve", s.handleSubgroupResolve)
 	mux.HandleFunc("/api/subgroup-aliases", s.handleSubgroupAliases)
 	mux.HandleFunc("/api/feeds/offset-suggest", s.handleOffsetSuggest)
@@ -204,11 +222,15 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/match-templates", s.handleMatchTemplates)
 	mux.HandleFunc("/api/theme", s.handleTheme)
 	mux.HandleFunc("/api/theme/upload", s.handleThemeUpload)
+	mux.HandleFunc("/wecom/callback", s.handleWeComCallback)
+	mux.HandleFunc("/api/v1/message/", s.handleWeComCallback)
 	mux.HandleFunc("/api/theme/image", s.handleThemeImage)
 	mux.HandleFunc("/api/theme/image/delete", s.handleThemeDelete)
+	mux.HandleFunc("/api/theme/proxy", s.handleThemeProxy)
+	mux.HandleFunc("/api/theme/save-url", s.handleThemeURL)
 	mux.HandleFunc("/api/ai/action", s.handleAIAction)
 
-	mux.Handle("/", staticHandler())
+	mux.Handle("/", s.staticHandler())
 	return s.withSecurity(s.withAuth(withAPICompression(mux)))
 }
 
@@ -248,6 +270,8 @@ func (s *Server) Start(ctx context.Context) error {
 	go s.autoLoop(ctx)
 	go s.startPostProcessLoop(ctx)
 	go s.startHourlyNotifyLoop(ctx)
+	go s.startTelegramLoop(ctx)
+	go s.startWeComBotSupervisor(ctx)
 	go s.startWashScheduleLoop(ctx)
 	go func() {
 		s.cleanupOrphanPosters()
@@ -284,6 +308,7 @@ func (s *Server) Start(ctx context.Context) error {
 }
 
 func (s *Server) close() {
+	s.stopTelegramBot()
 	s.agentMu.Lock()
 	if s.agent != nil {
 		if err := s.agent.StoreInstance.Close(); err != nil {
@@ -448,7 +473,7 @@ func (s *Server) reloadFromDisk() error {
 		CooldownMinMs:       cfg.P115.CooldownMinMs,
 		CooldownMaxMs:       cfg.P115.CooldownMaxMs,
 		Retry:               cfg.Offline.Retry,
-		PostProcess:         cfg.Rename.Enabled || cfg.Offline.DualFolder,
+		PostProcess:         postProcessTrackingEnabled(cfg),
 		OnePerEpisode:       cfg.Offline.OnePerEpisode,
 		PreferHigherVersion: cfg.Offline.PreferHigherVersion,
 		MultiRssCoexist:     cfg.Lab.MultiRssCoexist,
@@ -472,6 +497,7 @@ func (s *Server) reloadFromDisk() error {
 		s.configExists = false
 	}
 	s.mu.Unlock()
+	s.wakeTelegramBot()
 
 	s.loginMu.Lock()
 	s.loginChecked = false
@@ -511,8 +537,8 @@ func (s *Server) withSecurity(next http.Handler) http.Handler {
 
 		path := r.URL.Path
 		protected := (path == "/add" || strings.HasPrefix(path, "/api/")) && !strings.HasPrefix(path, "/api/auth/") && path != "/api/session/logout"
-		if protected && path != "/api/health" && !(r.Method == http.MethodGet && path == "/api/feeds/poster") {
-			if token := s.accessToken(); token != "" && !tokenMatches(token, r) {
+		if protected && path != "/api/health" && path != "/api/theme/proxy" && !strings.HasPrefix(path, "/api/v1/message/") && !(r.Method == http.MethodGet && path == "/api/feeds/poster") {
+			if token := s.accessToken(); token != "" && !tokenMatches(token, r) && !s.authSessionValid(r) {
 				w.Header().Set("WWW-Authenticate", "X-Access-Token")
 				writeAPIErrorCode(w, http.StatusUnauthorized, "需要访问令牌", "token_required")
 				return
@@ -548,7 +574,7 @@ func displayURL(host string, port int) string {
 	return net.JoinHostPort(shown, strconv.Itoa(port))
 }
 
-func staticHandler() http.Handler {
+func (s *Server) staticHandler() http.Handler {
 	sub, err := fs.Sub(assetsFS, "assets")
 	if err != nil {
 		panic(err)
@@ -589,6 +615,9 @@ func staticHandler() http.Handler {
 				return
 			}
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			if cfg := s.configSnapshot(); cfg != nil && cfg.AI.Enabled {
+				data = bytes.Replace(data, []byte(`<html lang="zh-CN">`), []byte(`<html lang="zh-CN" class="ai-enabled">`), 1)
+			}
 			_, _ = w.Write(data)
 			return
 		}
@@ -602,7 +631,7 @@ func staticHandler() http.Handler {
 		lower := strings.ToLower(r.URL.Path)
 		isTextAsset := strings.HasSuffix(lower, ".js") || strings.HasSuffix(lower, ".css") || strings.HasSuffix(lower, ".svg")
 		if isTextAsset {
-			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			w.Header().Set("Cache-Control", "no-cache, must-revalidate")
 			w.Header().Set("Vary", "Accept-Encoding")
 		}
 		if r.Method == http.MethodGet && isTextAsset && strings.Contains(strings.ToLower(r.Header.Get("Accept-Encoding")), "gzip") {

@@ -247,6 +247,8 @@ type FeedRunResult struct {
 	Site            string   `json:"site"`
 	Name            string   `json:"name"`
 	URL             string   `json:"url"`
+	Role            string   `json:"role,omitempty"`
+	Subgroup        string   `json:"subgroup,omitempty"`
 	Total           int      `json:"total"`
 	Matched         int      `json:"matched"`
 	Cached          int      `json:"cached"`
@@ -298,17 +300,30 @@ func (ag *Agent) RunRssConfigGroup(config *rsssite.RssConfig) []FeedRunResult {
 		return nil
 	}
 	mainResult := ag.runRssConfig(config, nil)
+	mainResult.Role = "main"
 	results := []FeedRunResult{mainResult}
 	covered := make(map[int]bool)
 	if !optsSnapshot().multiRssCoexist {
 		mergeCovered(covered, mainResult.CoveredEpisodes)
 	}
+	// Backup RSS sources are ordered by priority. A lower-priority source must
+	// not submit an episode already covered by a higher-priority backup source,
+	// even when main/backup coexistence is enabled.
+	backupCovered := make(map[int]bool)
 	for _, subgroup := range config.Subgroups {
 		if !subgroup.Enabled || strings.TrimSpace(subgroup.URL) == "" {
 			continue
 		}
+		skip := make(map[int]bool, len(covered)+len(backupCovered))
+		for episode := range covered {
+			skip[episode] = true
+		}
+		for episode := range backupCovered {
+			skip[episode] = true
+		}
 		copy := *config
 		copy.Url = subgroup.URL
+		copy.Source = rsssite.SourceForURL(subgroup.URL)
 		copy.Subgroups = nil
 		copy.Filter = subgroup.Filter
 		copy.Exclude = subgroup.Exclude
@@ -318,7 +333,10 @@ func (ag *Agent) RunRssConfigGroup(config *rsssite.RssConfig) []FeedRunResult {
 			copy.RenameSeason = subgroup.Season
 		}
 		copy.RenameOffset = subgroup.Offset
-		result := ag.runRssConfig(&copy, covered)
+		result := ag.runRssConfig(&copy, skip)
+		result.Role = "backup"
+		result.Subgroup = subgroup.Name
+		mergeCovered(backupCovered, result.CoveredEpisodes)
 		if !optsSnapshot().multiRssCoexist {
 			mergeCovered(covered, result.CoveredEpisodes)
 		}

@@ -164,7 +164,7 @@ func loadConfig(cmd *cobra.Command) (*config.Config, *config.ConfigSource) {
 		CooldownMinMs:      cfg.P115.CooldownMinMs,
 		CooldownMaxMs:      cfg.P115.CooldownMaxMs,
 		Retry:              cfg.Offline.Retry,
-		PostProcess:        cfg.Rename.Enabled || cfg.Offline.DualFolder,
+		PostProcess:        cfg.Rename.Enabled || cfg.Offline.DualFolder || config.PostProcessNotifyEnabled(cfg),
 		OnePerEpisode:      cfg.Offline.OnePerEpisode,
 		DatabasePath:       cfg.Database.Path,
 		PreferredSubgroups: cfg.Lab.PreferredSubgroups,

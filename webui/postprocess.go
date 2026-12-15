@@ -42,6 +42,14 @@ func postProcessEnabled(cfg *config.Config) bool {
 	return false
 }
 
+func postProcessNotifyEnabled(cfg *config.Config) bool {
+	return cfg != nil && (notifyEventEnabled(cfg.Notify, "completed") || triggerEventEnabled(cfg.Notify, "completed"))
+}
+
+func postProcessTrackingEnabled(cfg *config.Config) bool {
+	return postProcessEnabled(cfg) || postProcessNotifyEnabled(cfg)
+}
+
 // startPostProcessLoop polls completed 115 offline tasks and renames/moves
 // them. It is intentionally independent from the RSS scheduler.
 func (s *Server) startPostProcessLoop(ctx context.Context) {
@@ -192,7 +200,8 @@ func (s *Server) runPostProcess() {
 	}()
 
 	cfg := s.configSnapshot()
-	if !postProcessEnabled(cfg) {
+	trackPostprocess := postProcessEnabled(cfg)
+	if !trackPostprocess && !postProcessNotifyEnabled(cfg) {
 		return
 	}
 	ag, err := s.ensureAgent()
@@ -246,11 +255,21 @@ func (s *Server) runPostProcess() {
 			}
 			continue
 		}
+		if item.Attempts == 0 {
+			s.sendItemNotification(cfg, item.ConfigName, item.SourceURL, item.Title, "离线完成", "", true)
+		}
+		if !trackPostprocess {
+			if err := ag.StoreInstance.CompletePostTask(item.TaskHash); err != nil {
+				log.Printf("[warning] 标记离线完成失败: %v", err)
+			}
+			continue
+		}
 		firstAir := ""
 		if feed := feedForName(cfg, item.ConfigName); feed != nil {
 			firstAir = s.loadNotifyMeta(cfg, feed).FirstAir
 		}
-		entries, err := processPostTask(ctx, ag.FileSystem(), task, item, cfg, firstAir)
+		flags := postProcessFlags{}
+		entries, err := processPostTaskWithFlags(ctx, ag.FileSystem(), task, item, cfg, firstAir, &flags)
 		if err != nil {
 			log.Printf("[postprocess] %s: %v", item.Title, err)
 			_ = ag.StoreInstance.FailPostTask(item.TaskHash, err.Error(), 5)
@@ -261,7 +280,13 @@ func (s *Server) runPostProcess() {
 			continue
 		}
 		log.Printf("[postprocess] 完成: %s", item.Title)
-		go s.sendItemNotification(cfg, item.ConfigName, item.SourceURL, item.Title, "下载完成", postEventName(entries, predictedRenameName(cfg, feedForName(cfg, item.ConfigName), item.Title)), true)
+		eventName := postEventName(entries, predictedRenameName(cfg, feedForName(cfg, item.ConfigName), item.Title))
+		if flags.Renamed {
+			s.sendItemNotification(cfg, item.ConfigName, item.SourceURL, item.Title, "重命名完成", eventName, true)
+		}
+		if flags.Moved {
+			s.sendItemNotification(cfg, item.ConfigName, item.SourceURL, item.Title, "转移文件成功", eventName, true)
+		}
 	}
 }
 
@@ -274,7 +299,16 @@ type postProcessFS interface {
 	Delete(ctx context.Context, entryID string) error
 }
 
-func processPostTask(ctx context.Context, fs postProcessFS, task *elevengo.OfflineTask, pending store.PostTask, cfg *config.Config, firstAir string) (finalEntries []store.PostEntry, err error) {
+type postProcessFlags struct {
+	Renamed bool
+	Moved   bool
+}
+
+func processPostTask(ctx context.Context, fs postProcessFS, task *elevengo.OfflineTask, pending store.PostTask, cfg *config.Config, firstAir string) ([]store.PostEntry, error) {
+	return processPostTaskWithFlags(ctx, fs, task, pending, cfg, firstAir, nil)
+}
+
+func processPostTaskWithFlags(ctx context.Context, fs postProcessFS, task *elevengo.OfflineTask, pending store.PostTask, cfg *config.Config, firstAir string, flags *postProcessFlags) (finalEntries []store.PostEntry, err error) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			err = fmt.Errorf("115 文件操作异常: %v", recovered)
@@ -354,6 +388,9 @@ func processPostTask(ctx context.Context, fs postProcessFS, task *elevengo.Offli
 					return nil, fmt.Errorf("重命名视频 %q -> %q 失败: %v", media.videos[index].Name, target, err)
 				}
 				log.Printf("[postprocess] 重命名视频: %s -> %s", media.videos[index].Name, target)
+				if flags != nil {
+					flags.Renamed = true
+				}
 			}
 			languageCounts := map[string]int{}
 			for _, subtitle := range media.subtitles {
@@ -373,6 +410,9 @@ func processPostTask(ctx context.Context, fs postProcessFS, task *elevengo.Offli
 					return nil, fmt.Errorf("重命名字幕 %q -> %q 失败: %v", subtitle.Name, target, err)
 				}
 				log.Printf("[postprocess] 重命名字幕: %s -> %s", subtitle.Name, target)
+				if flags != nil {
+					flags.Renamed = true
+				}
 			}
 		} else {
 			newName = p115.PreserveFileExtension(newName, entry.Name, false)
@@ -385,6 +425,9 @@ func processPostTask(ctx context.Context, fs postProcessFS, task *elevengo.Offli
 					return nil, fmt.Errorf("重命名 %q -> %q 失败: %v", entry.Name, newName, err)
 				}
 				log.Printf("[postprocess] 重命名: %s -> %s", pending.Title, newName)
+				if flags != nil {
+					flags.Renamed = true
+				}
 			}
 		}
 	}
@@ -424,6 +467,9 @@ func processPostTask(ctx context.Context, fs postProcessFS, task *elevengo.Offli
 				}
 				finalEntries = append(finalEntries, store.PostEntry{ID: moved.ID, Name: moved.Name})
 				log.Printf("[postprocess] 移动媒体文件: %s -> cid=%s", item.Name, finalCid)
+				if flags != nil {
+					flags.Moved = true
+				}
 			}
 			if empty, cleanupErr := cleanupEmptyDir(ctx, fs, entry); cleanupErr != nil {
 				log.Printf("[postprocess] 清理空目录失败: %v", cleanupErr)
@@ -437,6 +483,9 @@ func processPostTask(ctx context.Context, fs postProcessFS, task *elevengo.Offli
 			}
 			finalEntries = append(finalEntries, store.PostEntry{ID: moved.ID, Name: moved.Name})
 			log.Printf("[postprocess] 移动: %s -> cid=%s", entry.Name, finalCid)
+			if flags != nil {
+				flags.Moved = true
+			}
 		}
 	}
 	return finalEntries, nil

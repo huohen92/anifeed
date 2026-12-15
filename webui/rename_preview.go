@@ -29,6 +29,7 @@ type renamePreviewItem struct {
 	Key          string  `json:"key"`
 	Magnet       string  `json:"magnet"`
 	Subgroup     string  `json:"subgroup"`
+	SizeBytes    int64   `json:"size_bytes,omitempty"`
 	Downloaded   bool    `json:"downloaded"`
 	Allowed      bool    `json:"allowed"`
 	Decided      bool    `json:"decided"`
@@ -196,6 +197,7 @@ func (s *Server) handleRenamePreview(w http.ResponseWriter, r *http.Request) {
 			Key:          p115.ItemKey(item),
 			Magnet:       item.Magnet,
 			Subgroup:     sourceSubgroupName(cfg, feed.Name, feedURL, item.Title),
+			SizeBytes:    item.SizeBytes,
 		}
 		if entry.Filtered {
 			preview.SkipReason = entry.Reason

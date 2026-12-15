@@ -15,30 +15,31 @@ type userView struct {
 }
 
 type statusResponse struct {
-	Version             string    `json:"version"`
-	StartedAt           time.Time `json:"started_at"`
-	ConfigPath          string    `json:"config_path"`
-	ConfigExists        bool      `json:"config_exists"`
-	DatabasePath        string    `json:"database_path"`
-	CookiesPath         string    `json:"cookies_path"`
-	HasCookies          bool      `json:"has_cookies"`
-	LoginState          string    `json:"login_state"` // nocookies | checking | unknown | ok | error
-	LoggedIn            bool      `json:"logged_in"`
-	LoginError          string    `json:"login_error,omitempty"`
-	User                *userView `json:"user,omitempty"`
-	FeedCount           int       `json:"feed_count"`
-	HistoryCount        int       `json:"history_count"`
-	TodayCount          int       `json:"today_count"`
-	DatabaseError       string    `json:"database_error,omitempty"`
-	Host                string    `json:"host"`
-	Port                int       `json:"port"`
-	AccessTokenRequired bool      `json:"access_token_required"`
-	RunningJob          bool      `json:"running_job"`
-	AutoEnabled         bool      `json:"auto_enabled"`
-	AutoIntervalMinutes int       `json:"auto_interval_minutes"`
-	RenameEnabled       bool      `json:"rename_enabled"`
-	DualFolder          bool      `json:"dual_folder"`
-	PostProcessPending  int       `json:"postprocess_pending"`
+	Version             string         `json:"version"`
+	StartedAt           time.Time      `json:"started_at"`
+	ConfigPath          string         `json:"config_path"`
+	ConfigExists        bool           `json:"config_exists"`
+	DatabasePath        string         `json:"database_path"`
+	CookiesPath         string         `json:"cookies_path"`
+	HasCookies          bool           `json:"has_cookies"`
+	LoginState          string         `json:"login_state"` // nocookies | checking | unknown | ok | error
+	LoggedIn            bool           `json:"logged_in"`
+	LoginError          string         `json:"login_error,omitempty"`
+	User                *userView      `json:"user,omitempty"`
+	FeedCount           int            `json:"feed_count"`
+	HistoryCount        int            `json:"history_count"`
+	TodayCount          int            `json:"today_count"`
+	DatabaseError       string         `json:"database_error,omitempty"`
+	Host                string         `json:"host"`
+	Port                int            `json:"port"`
+	AccessTokenRequired bool           `json:"access_token_required"`
+	RunningJob          bool           `json:"running_job"`
+	AutoEnabled         bool           `json:"auto_enabled"`
+	AutoIntervalMinutes int            `json:"auto_interval_minutes"`
+	RenameEnabled       bool           `json:"rename_enabled"`
+	DualFolder          bool           `json:"dual_folder"`
+	PostProcessPending  int            `json:"postprocess_pending"`
+	Resources           *resourceStats `json:"resources,omitempty"`
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
@@ -124,6 +125,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, _ *http.Request) {
 		}
 	}
 
+	resp.Resources = s.collectResourceStats(cfg, resp.HistoryCount)
 	writeJSON(w, http.StatusOK, resp)
 }
 

@@ -470,7 +470,7 @@ func TestNotifyWebhook(t *testing.T) {
 	if !strings.Contains(gotType, "text/plain") {
 		t.Errorf("content type = %q", gotType)
 	}
-	if !strings.Contains(gotBody, "AniFeed 测试通知") || !strings.Contains(gotBody, "状态：成功") {
+	if !strings.Contains(gotBody, "添加至云下载") || !strings.Contains(gotBody, "标题: 青之箱") || !strings.Contains(gotBody, "📥") {
 		t.Errorf("notification body = %q", gotBody)
 	}
 }
@@ -724,6 +724,12 @@ func TestNotifyAndAutoRuleFlagsRoundTrip(t *testing.T) {
 	resp.Config.Notify.HourlyEnabled = true
 	resp.Config.Notify.HourlyHours = []int{6, 18}
 	resp.Config.Notify.Events = []string{"completed", "failed"}
+	if len(resp.Config.Notify.Channels) > 0 {
+		resp.Config.Notify.Channels[0].SkipNoChange = true
+		resp.Config.Notify.Channels[0].HourlyEnabled = true
+		resp.Config.Notify.Channels[0].HourlyHours = []int{6, 18}
+		resp.Config.Notify.Channels[0].Events = []string{"completed", "failed"}
+	}
 	resp.Config.Offline.AutoRules = true
 	resp.Config.Lab.MultiSubgroup = true
 	resp.Config.Lab.PreferredSubgroups = []string{"LoliHouse"}
@@ -734,7 +740,7 @@ func TestNotifyAndAutoRuleFlagsRoundTrip(t *testing.T) {
 		t.Fatalf("PUT config status=%d body=%s", rec.Code, body)
 	}
 	resp = decodeConfig(t, body)
-	if !resp.Config.Notify.SkipNoChange || !resp.Config.Notify.HourlyEnabled || len(resp.Config.Notify.HourlyHours) != 2 || len(resp.Config.Notify.Events) != 3 || !resp.Config.Offline.AutoRules || !resp.Config.Lab.MultiSubgroup || !resp.Config.Lab.WashEnabled || len(resp.Config.Lab.PreferredSubgroups) != 1 {
+	if !resp.Config.Notify.SkipNoChange || !resp.Config.Notify.HourlyEnabled || len(resp.Config.Notify.HourlyHours) != 2 || len(resp.Config.Notify.Events) != 2 || !resp.Config.Offline.AutoRules || !resp.Config.Lab.MultiSubgroup || !resp.Config.Lab.WashEnabled || len(resp.Config.Lab.PreferredSubgroups) != 1 {
 		t.Fatalf("flags not persisted: notify=%+v offline=%+v", resp.Config.Notify, resp.Config.Offline)
 	}
 }

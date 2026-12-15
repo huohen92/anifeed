@@ -198,3 +198,8 @@ func transformSubgroups(values []config.RssSubgroup) []RssSubgroup {
 	}
 	return result
 }
+
+// SourceForURL detects the site adapter from an RSS URL.
+func SourceForURL(rawURL string) string {
+	return config.NormalizeSource("", rawURL)
+}

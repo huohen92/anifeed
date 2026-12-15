@@ -11,9 +11,9 @@
   <meta name="description" content="AniFeed Web 控制台：管理 RSS 订阅、运行离线任务、查看 115 任务与历史记录。">
   <link rel="icon" type="image/png" href="/logo.png">
   <link rel="alternate icon" href="/favicon.ico">
-  <link rel="stylesheet" href="/styles.min.css?v=0.3.13.1">
-  <link rel="stylesheet" href="/personalization.min.css?v=0.3.13.1">
-  <link rel="stylesheet" href="/settings-layout.min.css?v=0.3.13.1">
+  <link rel="stylesheet" href="/styles.min.css?v=0.3.15.1">
+  <link rel="stylesheet" href="/personalization.min.css?v=0.3.15.1">
+  <link rel="stylesheet" href="/settings-layout.min.css?v=0.3.15.1">
 </head>
 <body data-route="dashboard">
   <div class="app" id="app">
@@ -39,7 +39,7 @@
         <a class="nav-item" href="#/logs" data-route="logs">
           <span class="nav-icon" data-icon="logs"></span><span>运行日志</span>
         </a>
-        <a class="nav-item hidden" href="#/ai" data-route="ai" aria-hidden="true">
+        <a class="nav-item" href="#/ai" data-route="ai">
           <span class="nav-icon" data-icon="ai"></span><span>AI 助手</span>
         </a>
         <a class="nav-item" href="#/settings" data-route="settings">
@@ -116,9 +116,9 @@
     <a href="#/logs" data-mobile-route="logs"><span data-icon="logs"></span><span>日志</span></a>
     <a href="#/settings" data-mobile-route="settings"><span data-icon="settings"></span><span>设置</span></a>
   </nav>
-  <a class="ai-fab hidden" id="ai-fab-mobile" href="#/ai" aria-label="AI 助手" title="AI 助手" aria-hidden="true"><span>AI</span></a>
+  <a class="ai-fab" id="ai-fab-mobile" href="#/ai" aria-label="AI 助手" title="AI 助手"><span class="ai-fab-mark"><span class="ai-fab-bubble"><img src="/logo.webp" alt=""></span><span class="ai-fab-badge">AI</span></span></a>
 
-  <script src="/theme.min.js?v=0.3.13.1"></script>
-  <script src="/app.min.js?v=0.3.13.1"></script>
+  <script src="/theme.min.js?v=0.3.15.1"></script>
+  <script src="/app.min.js?v=0.3.15.1"></script>
 </body>
 </html>

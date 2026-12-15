@@ -131,6 +131,7 @@ func (s *Server) handlePreviewFeed(w http.ResponseWriter, r *http.Request) {
 		}
 		copy := *cfg
 		copy.Url = strings.TrimSpace(subgroup.URL)
+		copy.Source = config.NormalizeSource("", copy.Url)
 		copy.Filter = subgroup.Filter
 		copy.Exclude = subgroup.Exclude
 		if subgroup.Season > 0 {

@@ -42,72 +42,38 @@ function initPriorityEditor(cfg) {
   }
   orders.custom = {};
   for (const key of Object.keys(PRIORITY_META)) orders.custom[key] = [];
-  for (const entry of ((cfg.offline || {}).auto_custom || [])) {
-    const raw = String(entry || '');
-    const at = raw.indexOf('|');
-    if (at <= 0) continue;
-    const key = raw.slice(0, at);
-    const value = raw.slice(at + 1).trim();
-    if (value && orders.custom[key]) orders.custom[key].push(value);
-  }
   state.autoPriority = orders;
+
+  const optionMap = (key) => {
+    const map = new Map();
+    for (const [id, label] of PRIORITY_META[key].options) {
+      map.set(id.toLowerCase(), id);
+      map.set(label.toLowerCase(), id);
+    }
+    return map;
+  };
+  const valueText = key => orders[key]
+    .map(id => (PRIORITY_META[key].options.find(([optionId]) => optionId === id) || [id, id])[1])
+    .join(', ');
+
   const draw = () => {
-    box.innerHTML = Object.entries(PRIORITY_META).map(([key, meta]) => {
-      const parts = orders[key].map((id, index) => {
-        const label = (meta.options.find(([optionId]) => optionId === id) || [id, id])[1];
-        return `<span class="priority-item">${esc(label)}<span class="priority-buttons"><button type="button" data-priority-move="up" data-priority-key="${key}" data-priority-index="${index}" ${index === 0 ? 'disabled' : ''}>↑</button><button type="button" data-priority-move="down" data-priority-key="${key}" data-priority-index="${index}" ${index === orders[key].length - 1 ? 'disabled' : ''}>↓</button><button type="button" data-priority-remove="${key}" data-priority-index="${index}" title="移除">×</button></span></span>`;
-      }).join('');
-      const available = meta.options.filter(([id]) => !orders[key].includes(id));
-      const customParts = (orders.custom[key] || []).map((value, index) => `<span class="priority-item custom">${esc(value)}<span class="priority-buttons"><button type="button" data-priority-custom-remove="${key}" data-priority-index="${index}" title="移除">×</button></span></span>`).join('');
-      const add = `<span class="priority-add"><select data-priority-select="${key}" class="select select-compact">${available.length ? available.map(([id, label]) => `<option value="${id}">${esc(label)}</option>`).join('') : '<option value="">全部已添加</option>'}</select><button type="button" class="btn btn-sm btn-icon-only" data-priority-add="${key}" title="添加" ${available.length ? '' : 'disabled'}>+</button></span><span class="priority-add custom-add"><input class="input input-compact" data-priority-custom-input="${key}" placeholder="自定义正则"><button type="button" class="btn btn-sm btn-icon-only" data-priority-custom-add="${key}" title="添加自定义">+</button></span>`;
-      return `<div class="priority-row"><span class="priority-label">${esc(meta.label)}</span><div class="priority-list">${parts || '<span class="hint">未设置</span>'}${customParts}${add}</div></div>`;
-    }).join('') + `<div class="priority-footer"><button type="button" class="btn btn-sm btn-ghost" data-priority-reset>恢复默认顺序</button><span class="hint">每个分类都可以单独移除、添加和排序</span></div>`;
+    box.innerHTML = Object.entries(PRIORITY_META).map(([key, meta]) => `<label class="field priority-line"><span>${esc(meta.label)}</span><input class="input priority-order-input" data-priority-order="${key}" value="${esc(valueText(key))}" placeholder="${esc(meta.options.map(([, label]) => label).join(', '))}"></label>`).join('') + `<div class="priority-footer"><button type="button" class="btn btn-sm btn-ghost" data-priority-reset>恢复默认</button><span class="hint">每行一个分类，使用逗号分隔</span></div>`;
+    box.querySelectorAll('[data-priority-order]').forEach(input => {
+      input.addEventListener('input', () => {
+        const key = input.dataset.priorityOrder;
+        const map = optionMap(key);
+        const values = input.value.split(/[,，]/).map(value => map.get(value.trim().toLowerCase())).filter(Boolean);
+        orders[key] = [...new Set(values)];
+      });
+    });
     box.querySelector('[data-priority-reset]')?.addEventListener('click', () => {
       for (const key of Object.keys(PRIORITY_DEFAULTS)) orders[key] = [...PRIORITY_DEFAULTS[key]];
+      for (const key of Object.keys(orders.custom || {})) orders.custom[key] = [];
       draw();
     });
-    $$('[data-priority-move]', box).forEach(button => button.addEventListener('click', () => {
-      const key = button.dataset.priorityKey;
-      const index = Number(button.dataset.priorityIndex);
-      const target = button.dataset.priorityMove === 'up' ? index - 1 : index + 1;
-      if (target < 0 || target >= orders[key].length) return;
-      [orders[key][index], orders[key][target]] = [orders[key][target], orders[key][index]];
-      draw();
-    }));
-    $$('[data-priority-remove]', box).forEach(button => button.addEventListener('click', () => {
-      const key = button.dataset.priorityRemove;
-      const index = Number(button.dataset.priorityIndex);
-      if (index >= 0) orders[key].splice(index, 1);
-      draw();
-    }));
-    $$('[data-priority-add]', box).forEach(button => button.addEventListener('click', () => {
-      const key = button.dataset.priorityAdd;
-      const select = button.parentElement.querySelector('[data-priority-select]');
-      const id = select?.value;
-      if (!id) return;
-      if (!orders[key].includes(id)) orders[key].push(id);
-      draw();
-    }));
-    $$('[data-priority-custom-remove]', box).forEach(button => button.addEventListener('click', () => {
-      const key = button.dataset.priorityCustomRemove;
-      orders.custom[key].splice(Number(button.dataset.priorityIndex), 1);
-      draw();
-    }));
-    $$('[data-priority-custom-add]', box).forEach(button => button.addEventListener('click', () => {
-      const key = button.dataset.priorityCustomAdd;
-      const input = button.parentElement.querySelector('[data-priority-custom-input]');
-      const value = String(input?.value || '').trim();
-      if (!value) return;
-      if (!orders.custom[key].includes(value)) orders.custom[key].push(value);
-      draw();
-    }));
-    $$('[data-priority-custom-input]', box).forEach(input => input.addEventListener('keydown', event => {
-      if (event.key === 'Enter') { event.preventDefault(); input.parentElement.querySelector('[data-priority-custom-add]')?.click(); }
-    }));
   };
   draw();
 }
-
 function initSettingsSections() {
   const cards = $$('.settings-stack > section.card');
   if (!cards.length) return;
@@ -116,13 +82,14 @@ function initSettingsSections() {
     '个性化': 'personal',
     'AI 助手': 'connection',
     '服务与访问': 'connection',
+    '网络代理': 'connection',
     '默认离线设置': 'download',
-    'qBittorrent': 'download',
-    'qBittorrent': 'download',
+    'qBittorrent 兜底（未验证）': 'download',
     '自动运行': 'download',
     '重命名': 'organize',
     'TMDB': 'organize',
     'Bangumi': 'organize',
+    'Mikan 站点': 'organize',
     '洗版': 'organize',
     '多字幕组': 'subgroups',
     '喜好字幕组': 'subgroups',
@@ -134,11 +101,12 @@ function initSettingsSections() {
     '触发 Webhook': 'download',
     '数据库与缓存': 'about',
     '关于': 'about',
+    '资源占用': 'about',
   };
   const sectionMeta = {
     connection: ['账号与连接', '115 账号、AI 助手、Web 访问和代理设置'],
-    download: ['下载与通知', '115、qBittorrent、自动运行和通知设置'],
-    organize: ['整理与命名', '重命名、TMDB 关联和洗版'],
+    download: ['下载与通知', '115、qBittorrent 兜底（未验证）、自动运行和通知设置'],
+    organize: ['整理与命名', '重命名、TMDB、Mikan 站点、Bangumi 和洗版'],
     subgroups: ['字幕组与规则', '喜好顺序、匹配模板、别名和自动规则'],
     about: ['系统与关于', '数据库、版本和项目信息'],
     personal: ['外观与数据', '背景图、玻璃效果、强调色与导入导出'],
@@ -147,7 +115,7 @@ function initSettingsSections() {
   const foldMeta = {
     '115 账号': ['账号与登录', '登录状态、Cookie 和默认保存位置'],
     '默认离线设置': ['保存与任务行为', '保存目录、任务行为、自动规则和优先级'],
-    'qBittorrent': ['qBittorrent 兜底', '本地下载器地址、账号和兜底阈值'],
+    'qBittorrent 兜底（未验证）': ['qBittorrent 兜底（未验证）', '本地下载器地址、账号和兜底阈值'],
     '自动运行': ['高级运行设置', '自动运行间隔、并发和通知行为'],
     '重命名': ['命名规则', '命名模板、季数偏移和立即处理'],
     'TMDB': ['TMDB 接口', '接口地址、API Key 和图片代理'],
@@ -155,6 +123,7 @@ function initSettingsSections() {
     '通知': ['通知与推送', '推送渠道、事件开关和消息模板'],
     '触发 Webhook': ['触发 Webhook', '通知事件触发外部 API'],
     'Bangumi': ['Bangumi 数据源', '自定义 BGM API 地址'],
+    'Mikan 站点': ['Mikan 站点', 'RSS 站点地址和镜像地址'],
     '多字幕组': ['实验功能', '多字幕组与多 RSS 共存'],
     '自动备用字幕组': ['高级备用 RSS 设置', '失败触发、自动偏移和跳过策略'],
     '喜好字幕组': ['字幕组偏好', '自动备用和优先选择使用的字幕组顺序'],
@@ -162,6 +131,10 @@ function initSettingsSections() {
     '自动应用最佳规则': ['自动规则优先级', '语言、字幕、容器和分辨率的自动选择顺序'],
     '字幕组别名': ['别名映射', '主名称与别名的自动映射'],
     'AI 助手': ['AI 设置', 'OpenAI 兼容接口、权限与密钥'],
+    '服务与访问': ['服务与访问', 'Web 访问、登录保护与安全策略'],
+    '网络代理': ['网络代理', 'HTTP/SOCKS5 代理与连通性测试'],
+    '数据库与缓存': ['数据库与缓存', 'SQLite 历史库与 115 请求节流'],
+    '资源占用': ['资源占用', '内存、磁盘、数据库与缓存占用'],
   };
   cards.forEach(card => {
     const title = (card.querySelector('.section-title h3') || {}).textContent || '';
@@ -177,7 +150,7 @@ function initSettingsSections() {
     }
   });
   // 连接与账号：115 账号 -> AI 助手 -> 服务与访问（放最后）
-  const CONNECTION_ORDER = { '115 账号': 0, 'AI 助手': 1, '服务与访问': 2 };
+  const CONNECTION_ORDER = { '115 账号': 0, 'AI 助手': 1, '服务与访问': 2, '网络代理': 3 };
   const stack = document.querySelector('.settings-stack');
   if (stack) {
     const conn = [...stack.children].filter(node => (node.dataset && node.dataset.settingsGroup) === 'connection');
@@ -195,11 +168,11 @@ function initSettingsSections() {
     conn.forEach(node => stack.appendChild(node));
   }
   // 关于页：关于 -> 数据库与缓存
-  const ABOUT_ORDER = { '关于': 0, '数据库与缓存': 1 };
+  const ABOUT_ORDER = { '关于': 0, '数据库与缓存': 1, '资源占用': 2 };
   if (stack) {
     const about = [...stack.children].filter(node => (node.dataset && node.dataset.settingsGroup) === 'about');
     about.sort((a, b) => {
-      const titleOf = node => { const h = node.querySelector('.section-title h3'); return h ? h.textContent.trim() : ''; };
+      const titleOf = node => { const h = node.querySelector('.section-title h3'); if (h) return h.textContent.trim(); const t = node.querySelector('.fold-title'); return t ? t.textContent.trim() : ''; };
       return (ABOUT_ORDER[titleOf(a)] ?? 99) - (ABOUT_ORDER[titleOf(b)] ?? 99);
     });
     about.forEach(node => stack.appendChild(node));
@@ -218,10 +191,17 @@ function initSettingsSections() {
     });
     if (intro) intro.innerHTML = `<strong>${meta[0]}</strong><span>${meta[1]}</span>`;
     const savebar = document.getElementById('settings-savebar');
-    if (savebar) savebar.style.display = state.settingsSection === 'personal' ? 'none' : '';
+    if (savebar) savebar.style.display = '';
   };
   buttons.forEach(button => button.addEventListener('click', () => {
-    state.settingsSection = button.dataset.settingsSection;
+    const nextSection = button.dataset.settingsSection;
+    if (nextSection === 'personal' && state.settingsSection !== 'personal') {
+      try {
+        state.personalSnapshot = JSON.parse(JSON.stringify(window.AniFeedTheme?.read?.() || {}));
+        state.personalServerSnapshot = window.AniFeedTheme?.serverTheme ? JSON.parse(JSON.stringify(window.AniFeedTheme.serverTheme() || null)) : null;
+      } catch (_) {}
+    }
+    state.settingsSection = nextSection;
     apply();
   }));
   apply();
@@ -232,7 +212,6 @@ function initSettingsSections() {
 /* ===== 下拉多选 ===== */
 function initMultiSelects() {
   const defs = [
-    { trigger: '#ms-content-trigger', menu: '#ms-content-menu', label: '#ms-content-label', items: '#notify-content-summary, #notify-content-details, #notify-content-errors, #notify-content-time' },
     { trigger: '#ms-events-trigger', menu: '#ms-events-menu', label: '#ms-events-label', items: '.notify-event' },
     { trigger: '#ms-trigger-events-trigger', menu: '#ms-trigger-events-menu', label: '#ms-trigger-events-label', items: '.trigger-event' },
   ];
@@ -496,16 +475,14 @@ function openSubgroupAliasEditor(item) {
     size: 'narrow',
     body: `<div class="form-grid">
       <label class="field span-2"><span>主名称 *</span><input class="input" id="sa-main" value="${esc(current.main || '')}" placeholder="例如 今晚月色真美"></label>
-      <label class="field"><span>别名 1</span><input class="input mono" id="sa-alias1" value="${esc(aliases[0] || '')}" placeholder="例如 Tsukigakirei"></label>
-      <label class="field"><span>别名 2</span><input class="input mono" id="sa-alias2" value="${esc(aliases[1] || '')}" placeholder="例如 tsukigakirei"></label>
-      <label class="field span-2"><span>更多别名</span><textarea class="textarea mono" id="sa-extra" rows="2" placeholder="每行一个；可选">${esc(aliases.slice(2).join('\n'))}</textarea></label>
+      <label class="field span-2"><span>别名</span><textarea class="textarea mono" id="sa-aliases" rows="4" placeholder="每行一个别名，例如&#10;Tsukigakirei&#10;tsukigakirei">${esc(aliases.join('\n'))}</textarea><span class="hint">每行一个别名；主名称和别名不能重复。</span></label>
     </div>`,
     footer: `<button class="btn" data-action="modal-close">取消</button><span class="spacer"></span><button class="btn btn-primary" id="sa-save">${icon('save')}保存别名</button>`,
     onMount(el, close) {
       const save = el.querySelector('#sa-save');
       save.addEventListener('click', async () => {
         const main = el.querySelector('#sa-main').value.trim();
-        const nextAliases = [el.querySelector('#sa-alias1').value, el.querySelector('#sa-alias2').value, ...el.querySelector('#sa-extra').value.split(/\r?\n/)]
+        const nextAliases = el.querySelector('#sa-aliases').value.split(/\r?\n/)
           .map(value => value.trim()).filter(Boolean);
         if (!main) { toast('请填写主名称', 'error'); return; }
         setLoading(save, true, '保存中');
@@ -673,6 +650,531 @@ function openFinalPathHelp() {
   });
 }
 
+const NOTIFY_CHANNEL_TYPES = [['auto','自动识别'],['generic','通用 Webhook'],['wecom','企业微信机器人'],['wecom_app','企业微信应用'],['wecom_ws','企业微信智能机器人'],['telegram','Telegram'],['trigger','触发 Webhook']];
+const NOTIFY_CHANNEL_TYPE_LABELS = Object.fromEntries(NOTIFY_CHANNEL_TYPES);
+const NOTIFY_CHANNEL_EVENTS = [['run','运行汇总'],['added','添加至云下载'],['completed','离线完成'],['renamed','重命名完成'],['moved','转移文件成功'],['failed','离线失败'],['backup','自动添加备用 RSS'],['idle','摸鱼提醒'],['hourly','整点推送'],['wash','洗版完成']];
+function defaultWeComMenu() {
+  const trigger = (state.notifyChannels || []).find(ch => ch && ch.type === 'trigger' && ch.enabled !== false);
+  const label = (trigger && trigger.name) ? trigger.name : '手动触发 Webhook';
+  return JSON.stringify({ button: [
+    { type: 'click', name: '运行状态', key: '/status' },
+    { type: 'click', name: '订阅列表', key: '/feeds' },
+    { type: 'click', name: '最近任务', key: '/tasks' },
+    { type: 'click', name: label, key: '/triggerwebhook' }
+  ] }, null, 2);
+}
+const NOTIFY_TEMPLATE_KEYS = { auto: 'webhook', generic: 'webhook', wecom: 'wecom', wecom_app: 'wecom_app', wecom_ws: 'wecom', telegram: 'telegram' };
+const NOTIFY_CHANNEL_TEMPLATES = {
+  wecom_ws: ['### ${eventEmoji} ${title}', '**事件类型：** ${action}', '**评分：** ${score}', '**TMDB：** ${themoviedbName}', '**BGM：** ${bgmUrl}', '**季 / 集：** ${season} / ${episode}', '**字幕组：** ${subgroup}', '**进度：** ${currentEpisodeNumber}/${totalEpisodeNumber}', '**首播：** ${year}年${month}月${date}日', '**事件：** ${text}', '**BGM 集标题：** ${bgmEpisodeTitle}'].join('\n'),
+  webhook: ['${eventEmoji} 通知', '🏷️ 事件类型: ${action}', '📄 标题: ${title}', '⭐ 评分: ${score}', '🎬 TMDB标题: ${themoviedbName}', '🔗 BGM: ${bgmUrl}', '📺 季: ${season}', '🎞️ 集: ${episode}', '👥 字幕组: ${subgroup}', '📊 进度: ${currentEpisodeNumber}/${totalEpisodeNumber}', '📅 首播: ${year}年${month}月${date}日', '📌 事件: ${text}', '🎵 BGM集标题: ${bgmEpisodeTitle}'].join('\n'),
+};
+
+function notifyBaseTemplate(type) {
+  return NOTIFY_CHANNEL_TEMPLATES[type] || NOTIFY_CHANNEL_TEMPLATES.webhook;
+}
+function isDefaultNotifyTemplateValue(value) {
+  const text = String(value || '').trim();
+  if (!text) return true;
+  const first = text.split('\n')[0];
+  return (first === '通知' || first === '${eventEmoji} 通知') && text.includes('BGM集标题: ${bgmEpisodeTitle}');
+}
+function defaultNotifyChannel(name = '通知渠道', type = 'generic') {
+  const template = notifyBaseTemplate(type === 'generic' || type === 'auto' ? 'webhook' : type);
+  return {
+    id: 'ch_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+    name, enabled: true, type, webhook: '', events: [],
+    template, template_webhook: notifyBaseTemplate('webhook'), template_wecom: notifyBaseTemplate(type === 'wecom_ws' ? 'wecom_ws' : 'wecom'),
+    template_telegram: notifyBaseTemplate('telegram'), template_wecom_app: notifyBaseTemplate('wecom_app'),
+    emoji_enabled: true, skip_no_change: false, poster_enabled: true, hourly_hours: [],
+    wecom_mode: 'news', trigger_method: 'POST', trigger_headers: '', trigger_content_type: 'application/json', trigger_body: DEFAULT_TRIGGER_BODY,
+    telegram_api: 'https://api.telegram.org', telegram_token: '', telegram_chat_ids: '',
+    telegram_use_ai: true, telegram_bot: false,
+    wecom_app_base_url: 'https://qyapi.weixin.qq.com', wecom_app_corp_id: '', wecom_callback_enabled: false, wecom_callback_token: '', wecom_callback_aes_key: '',
+    wecom_use_ai: true, wecom_ai_thinking: false, wecom_menu: defaultWeComMenu(),
+    wecom_bot_id: '', wecom_bot_secret: '', wecom_bot_chat_ids: '', wecom_bot_ws_url: 'wss://openws.work.weixin.qq.com',
+    wecom_app_agent_id: '', wecom_app_secret: '', wecom_app_to_user: '@all',
+  };
+}
+
+function wecomCallbackURL(token) {
+  return window.location.origin + '/api/v1/message/?token=' + encodeURIComponent(token);
+}
+
+function notifyChannelCard(ch, index) {
+  const accessToken = String((((state.config || {}).server || {}).access_token) || '');
+  const callbackURL = accessToken ? wecomCallbackURL(accessToken) : '';
+  const events = new Set(ch.events || DEFAULT_NOTIFY_EVENTS);
+  const eventHTML = NOTIFY_CHANNEL_EVENTS.map(([key, label]) => `<label class="check-inline"><input type="checkbox" data-ch-event="${key}" ${events.has(key) ? 'checked' : ''}>${label}</label>`).join('');
+  const activeKey = NOTIFY_TEMPLATE_KEYS[ch.type] || 'webhook';
+  const activeTemplate = (() => {
+    const value = ch['template_' + activeKey];
+    if (value) {
+      if (isDefaultNotifyTemplateValue(value)) return esc(notifyBaseTemplate(ch.type === 'wecom_ws' ? 'wecom_ws' : activeKey));
+      return esc(value);
+    }
+    if (isDefaultNotifyTemplateValue(ch.template)) return esc(notifyBaseTemplate(ch.type === 'wecom_ws' ? 'wecom_ws' : activeKey));
+    return esc(ch.template || notifyBaseTemplate(ch.type === 'wecom_ws' ? 'wecom_ws' : activeKey));
+  })();
+  return `<details class="notify-channel settings-fold" data-settings-group="download" data-ch-index="${index}" data-ch-id="${esc(ch.id || '')}" data-ch-type="${esc(ch.type || 'generic')}" open>
+    <summary><span class="fold-title" data-ch-summary-name>${esc(ch.name || '未命名渠道')}</span><span class="badge" data-ch-summary-type>${esc(NOTIFY_CHANNEL_TYPE_LABELS[ch.type] || '通用 Webhook')}</span><small>${ch.enabled !== false ? '已启用' : '已停用'} · ${esc(NOTIFY_CHANNEL_TYPE_LABELS[ch.type] || '通知渠道')}</small><span class="fold-state"></span></summary>
+    <div class="settings-fold-body notify-channel-body">
+      <div class="notify-channel-actions"><label class="check"><input type="checkbox" data-ch="enabled" ${ch.enabled !== false ? 'checked' : ''}>启用</label><span class="spacer"></span><button class="btn btn-sm" type="button" data-ch-test>发送测试</button><button class="btn btn-sm btn-ghost" type="button" data-ch-delete title="删除渠道">删除</button></div>
+      <div class="notify-section">
+        <div class="notify-section-head"><strong>基础设置</strong><small>渠道名称、通知方式与发送行为</small></div>
+      <div class="form-grid">
+        <label class="field"><span>渠道名称</span><input class="input notify-channel-name" data-ch="name" value="${esc(ch.name || '')}" placeholder="渠道名称"></label>
+        <label class="field" data-ch-wecom-mode hidden><span>推送方式</span><select class="select" data-ch="wecom_mode"><option value="news" ${(ch.wecom_mode || 'news') === 'news' ? 'selected' : ''}>News 图文</option><option value="text" ${ch.wecom_mode === 'text' ? 'selected' : ''}>纯文本</option></select></label>
+        <div class="field"><span>通知方式</span><div class="notify-channel-type">${esc(NOTIFY_CHANNEL_TYPE_LABELS[ch.type] || "通用 Webhook")}</div><span class="hint">类型创建后不可修改，如需更换请删除后重新添加</span></div>
+        <label class="field"><span>系统 Emoji</span><span class="check" style="height:36px"><span class="switch"><input type="checkbox" data-ch="emoji_enabled" ${ch.emoji_enabled !== false ? 'checked' : ''}><span></span></span><span>固定内容使用 Emoji</span></span></label>
+        <label class="field"><span>无更新静默</span><span class="check" style="height:36px"><span class="switch"><input type="checkbox" data-ch="skip_no_change" ${ch.skip_no_change ? 'checked' : ''}><span></span></span><span>无新增且无错误时不发运行汇总</span></span></label>
+        <label class="field"><span>附带海报</span><span class="check" style="height:36px"><span class="switch"><input type="checkbox" data-ch="poster_enabled" ${ch.poster_enabled ? 'checked' : ''}><span></span></span><span>有海报用海报；没有则用项目 Logo。Telegram 发图片，其他渠道追加 URL</span></span></label>
+      </div>
+      </div>
+      <div class="notify-section" data-ch-webhook>
+        <div class="notify-section-head"><strong>连接配置</strong><small>Webhook 接收地址</small></div>
+      <div class="form-grid"><label class="field span-2"><span>Webhook 地址</span><input class="input mono" data-ch="webhook" value="${esc(ch.webhook || '')}" placeholder="https://..."></label></div>
+      </div>
+      <div class="notify-section" data-ch-trigger hidden>
+        <div class="notify-section-head"><strong>触发 Webhook</strong><small>事件命中后请求外部 API</small></div>
+        <div class="form-grid">
+          <label class="field"><span>请求方法</span><select class="select" data-ch="trigger_method">${['POST','GET','PUT','PATCH'].map(m=>`<option value="${m}" ${(ch.trigger_method||'POST')===m?'selected':''}>${m}</option>`).join('')}</select></label>
+          <label class="field"><span>Content-Type</span><input class="input mono" data-ch="trigger_content_type" value="${esc(ch.trigger_content_type || 'application/json')}"></label>
+          <label class="field span-2"><span>请求头</span><textarea class="textarea mono" rows="3" data-ch="trigger_headers">${esc(ch.trigger_headers || '')}</textarea></label>
+          <label class="field span-2"><span>请求体模板</span><textarea class="textarea mono" rows="7" data-ch="trigger_body">${esc(ch.trigger_body || DEFAULT_TRIGGER_BODY)}</textarea></label>
+        </div>
+      </div>
+      <div class="notify-section" data-ch-telegram hidden>
+        <div class="notify-section-head"><strong>Telegram 配置</strong><small>Bot Token 与通知接收 Chat ID</small></div>
+      <div class="form-grid">
+        <label class="field span-2"><span>Bot Token *</span><input class="input mono" type="password" data-ch="telegram_token" value="${esc(ch.telegram_token || '')}" placeholder="123456:ABC..."></label>
+        <label class="field span-2"><span>Telegram API（可选）</span><input class="input mono" data-ch="telegram_api" value="${esc(ch.telegram_api || 'https://api.telegram.org')}" placeholder="https://api.telegram.org"></label>
+        <label class="field span-2"><span>Chat ID *</span><input class="input mono" data-ch="telegram_chat_ids" value="${esc(ch.telegram_chat_ids || '')}" placeholder="123456789, -1001234567890"><span class="hint">通知接收 Chat ID；多个用逗号分隔，先给机器人发送 /id 获取。</span></label>
+        <label class="field"><span>启用机器人功能</span><span class="check" style="height:36px"><span class="switch"><input type="checkbox" data-ch="telegram_bot" ${ch.telegram_bot ? 'checked' : ''}><span></span></span><span>长轮询、命令和 AI 对话</span></span></label>
+        <label class="field"><span>允许 AI 对话</span><span class="check" style="height:36px"><span class="switch"><input type="checkbox" data-ch="telegram_use_ai" ${ch.telegram_use_ai !== false ? 'checked' : ''}><span></span></span><span>普通文字交给 AI</span></span></label>
+      </div>
+      </div>
+      <div class="notify-section" data-ch-wecom-app hidden>
+        <div class="notify-section-head"><strong>企业微信应用配置</strong><small>应用凭据、接收人与反代地址</small></div>
+      <div class="form-grid">
+        <label class="field span-2"><span>CorpID</span><input class="input mono" data-ch="wecom_app_corp_id" value="${esc(ch.wecom_app_corp_id || '')}"></label>
+        <label class="field"><span>AgentID</span><input class="input mono" data-ch="wecom_app_agent_id" value="${esc(ch.wecom_app_agent_id || '')}"></label>
+        <label class="field"><span>Secret</span><input class="input mono" type="password" data-ch="wecom_app_secret" value="${esc(ch.wecom_app_secret || '')}"></label>
+        <label class="field span-2"><span>默认接收人</span><input class="input mono" data-ch="wecom_app_to_user" value="${esc(ch.wecom_app_to_user || '@all')}" placeholder="@all 或用户账号"></label>
+        <label class="field span-2"><span>API 反代地址</span><input class="input mono" data-ch="wecom_app_base_url" value="${esc(ch.wecom_app_base_url || 'https://qyapi.weixin.qq.com')}" placeholder="https://qyapi.weixin.qq.com 或可信 IP 反代地址"><span class="hint">用于解决企业微信应用可信 IP 限制；可填写反代后的 cgi-bin 地址。</span></label>
+        <label class="field span-2"><span>启用企业微信回调</span><span class="check" style="height:36px"><span class="switch"><input type="checkbox" data-ch="wecom_callback_enabled" ${ch.wecom_callback_enabled ? 'checked' : ''}><span></span></span><span>接收企业微信消息并主动回复</span></span></label>
+        <label class="field"><span>回调 Token</span><input class="input mono" data-ch="wecom_callback_token" value="${esc(ch.wecom_callback_token || '')}"></label>
+        <label class="field"><span>EncodingAESKey</span><input class="input mono" data-ch="wecom_callback_aes_key" value="${esc(ch.wecom_callback_aes_key || '')}"></label>
+        <div class="field span-2"><span>回调地址</span><div class="field-row"><code id="wecom-callback-url">${callbackURL || '未生成访问令牌'}</code><button class="btn btn-sm" type="button" data-wecom-callback-copy>复制</button></div><span class="hint">企业微信应用后台配置此 URL、回调 Token 和 EncodingAESKey；URL 中的 token 为访问令牌。</span></div>
+        <label class="field span-2"><span>普通文字交给 AI</span><span class="check" style="height:36px"><span class="switch"><input type="checkbox" data-ch="wecom_use_ai" ${ch.wecom_use_ai !== false ? 'checked' : ''}><span></span></span><span>普通文字交给 AI；/ 命令仍然优先</span></span></label>
+        <label class="field span-2"><span>AI 思考中提示</span><span class="check" style="height:36px"><span class="switch"><input type="checkbox" data-ch="wecom_ai_thinking" ${ch.wecom_ai_thinking ? 'checked' : ''}><span></span></span><span>AI 思考时先发送「思考中…」；企业微信应用无流式，会额外占用一条消息</span></span></label>
+        <div class="field span-2"><span>自定义菜单</span><textarea class="textarea mono" rows="8" data-ch="wecom_menu" placeholder="企业微信自定义菜单 JSON">${esc(ch.wecom_menu || '')}</textarea><div class="field-row"><button class="btn btn-sm" type="button" data-wecom-menu-default>填入默认菜单</button><button class="btn btn-sm" type="button" data-wecom-menu-sync>同步到企业微信</button></div><span class="hint">企业微信应用自定义菜单 JSON；同步前请先保存渠道。菜单项 key 可使用 /status、/feeds、/tasks 等命令。</span></div>
+      </div>
+      </div>
+      <div class="notify-section" data-ch-wecom-ws hidden>
+        <div class="notify-section-head"><strong>企业微信智能机器人（WebSocket）</strong><small>长连接主动推送，无需公网回调</small></div>
+        <div class="form-grid">
+          <label class="field"><span>Bot ID</span><input class="input mono" data-ch="wecom_bot_id" value="${esc(ch.wecom_bot_id || '')}"></label>
+          <label class="field"><span>Secret</span><input class="input mono" type="password" data-ch="wecom_bot_secret" value="${esc(ch.wecom_bot_secret || '')}"></label>
+          <label class="field span-2"><span>WebSocket 地址（可选）</span><input class="input mono" data-ch="wecom_bot_ws_url" value="${esc(ch.wecom_bot_ws_url || 'wss://openws.work.weixin.qq.com')}" placeholder="wss://openws.work.weixin.qq.com"></label>
+          <label class="field span-2"><span>推送目标 Chat ID *</span><input class="input mono" data-ch="wecom_bot_chat_ids" value="${esc(ch.wecom_bot_chat_ids || '')}" placeholder="用户 userid 或群聊 chatid，多个用逗号分隔"><span class="hint">使用 WebSocket 智能机器人长连接主动推送文字/Markdown；不支持 News 图文和海报。不需要入站回调。</span></label>
+          <label class="field"><span>普通文字交给 AI</span><span class="check" style="height:36px"><span class="switch"><input type="checkbox" data-ch="wecom_bot_use_ai" ${ch.wecom_use_ai ? 'checked' : ''}><span></span></span><span>非命令文字交给 AI 回复</span></span></label>
+          <div class="field span-2"><button class="btn btn-sm" type="button" data-wecom-ws-qr>${icon('qr')}扫码添加智能机器人</button><span class="hint">扫码自动填入 Bot ID 和 Secret，并保存渠道；推送目标仍需填写。</span></div>
+        </div>
+      </div>
+      <div class="notify-section">
+        <div class="notify-section-head"><strong>推送事件</strong><small>选择该渠道接收的事件</small></div>
+        <div class="notify-channel-events"><div class="rules-rule-chips">${eventHTML}</div></div>
+      </div>
+      <div class="notify-section" data-ch-template-section>
+        <div class="notify-section-head"><strong>消息模板</strong><small>仅对当前通知方式生效</small><button class="btn btn-sm btn-ghost" type="button" data-ch-template-reset>恢复基础模板</button></div>
+        <textarea class="textarea mono notify-template-editor" rows="10" data-ch-template="${activeKey}">${activeTemplate}</textarea>
+      </div>
+      <div class="notify-section">
+        <div class="notify-section-head"><strong>定时推送</strong><small>留空表示不启用整点推送</small></div>
+      <div class="form-grid">
+        <label class="field"><span>整点推送时间点</span><input class="input" data-ch="hourly_hours" value="${esc(((ch.hourly_hours || []).join(', ')))}" placeholder="0, 6, 12, 18"><span class="hint">不填写表示不启用</span></label>
+      </div>
+      </div>
+    </div>
+  </details>`;
+}
+
+function openNotifyChannelTypePicker(onPick) {
+  const choices = NOTIFY_CHANNEL_TYPES.filter(([key]) => key !== 'auto');
+  openModal({
+    title: '添加通知渠道',
+    subtitle: '选择通知方式后不可修改，如需更换请删除后重新添加',
+    size: 'narrow',
+    body: `<div class="notify-type-picker">${choices.map(([key, label]) => `<button type="button" class="notify-type-option" data-pick-type="${key}"><span class="notify-type-icon">${key === 'generic' ? '🔗' : (key === 'wecom' || key === 'wecom_ws') ? '🤖' : key === 'wecom_app' ? '📱' : key === 'trigger' ? '🪝' : '✈️'}</span><span class="notify-type-copy"><strong>${esc(label)}</strong><span>${key === 'generic' ? '自定义 HTTP Webhook' : key === 'wecom' ? '群机器人 Webhook' : key === 'wecom_app' ? '应用消息，支持反代' : key === 'wecom_ws' ? 'WebSocket 长连接主动推送' : key === 'trigger' ? '事件触发外部 API' : 'Bot 通知与可选机器人功能'}</span></span></button>`).join('')}</div>`,
+    footer: '<button class="btn" data-action="modal-close">取消</button>',
+    onMount(el, close) {
+      el.querySelectorAll('[data-pick-type]').forEach(button => button.addEventListener('click', () => {
+        close();
+        onPick(button.dataset.pickType);
+      }));
+    },
+  });
+}
+
+function notifyChannelFormHTML(ch, index) {
+  const holder = document.createElement('div');
+  holder.innerHTML = notifyChannelCard(ch, index);
+  const body = holder.querySelector('.notify-channel-body');
+  if (!body) return '';
+  const actions = body.querySelector('.notify-channel-actions');
+  if (actions) {
+    actions.querySelectorAll('[data-ch-test], [data-ch-delete]').forEach(el => el.remove());
+  }
+  return body.innerHTML;
+}
+function syncNotifyEditorType(editor, type) {
+  if (!editor) return;
+  const webhook = editor.querySelector('[data-ch-webhook]');
+  const tg = editor.querySelector('[data-ch-telegram]');
+  const app = editor.querySelector('[data-ch-wecom-app]');
+  const wsBot = editor.querySelector('[data-ch-wecom-ws]');
+  const trigger = editor.querySelector('[data-ch-trigger]');
+  const wecomMode = editor.querySelector('[data-ch-wecom-mode]');
+  if (webhook) webhook.hidden = type === 'telegram' || type === 'wecom_app' || type === 'wecom_ws';
+  if (tg) tg.hidden = type !== 'telegram';
+  if (app) app.hidden = type !== 'wecom_app';
+  if (wsBot) wsBot.hidden = type !== 'wecom_ws';
+  if (trigger) trigger.hidden = type !== 'trigger';
+  if (wecomMode) wecomMode.hidden = type !== 'wecom' && type !== 'wecom_app';
+  const templateSection = editor.querySelector('[data-ch-template-section]');
+  if (templateSection) templateSection.hidden = type === 'trigger';
+}
+function readNotifyChannelEditor(editor, base) {
+  const value = key => editor.querySelector(`[data-ch="${key}"]`)?.value?.trim() || '';
+  const checked = key => !!editor.querySelector(`[data-ch="${key}"]`)?.checked;
+  const events = [...editor.querySelectorAll('[data-ch-event]')].filter(el => el.checked).map(el => el.dataset.chEvent);
+  const hours = value('hourly_hours').split(/[,\s，]+/).map(Number).filter(n => Number.isInteger(n) && n >= 0 && n <= 23);
+  const type = base.type || 'generic';
+  const activeKey = NOTIFY_TEMPLATE_KEYS[type] || 'webhook';
+  const template = editor.querySelector('[data-ch-template]')?.value || notifyBaseTemplate(type);
+  return {
+    ...base,
+    name: value('name') || base.name || '未命名渠道',
+    enabled: checked('enabled'),
+    webhook: value('webhook'),
+    events,
+    content: ['summary', 'details', 'errors', 'time'],
+    template,
+    template_webhook: activeKey === 'webhook' ? template : (base.template_webhook || ''),
+    template_wecom: activeKey === 'wecom' ? template : (base.template_wecom || ''),
+    template_telegram: activeKey === 'telegram' ? template : (base.template_telegram || ''),
+    template_wecom_app: activeKey === 'wecom_app' ? template : (base.template_wecom_app || ''),
+    emoji_enabled: checked('emoji_enabled'),
+    skip_no_change: checked('skip_no_change'),
+    poster_enabled: checked('poster_enabled'),
+    hourly_enabled: hours.length > 0,
+    hourly_hours: hours,
+    telegram_api: value('telegram_api') || 'https://api.telegram.org',
+    telegram_token: value('telegram_token'),
+    telegram_chat_ids: value('telegram_chat_ids'),
+    telegram_use_ai: checked('telegram_use_ai'),
+    telegram_bot: checked('telegram_bot'),
+    wecom_mode: value('wecom_mode') || 'news',
+    trigger_method: value('trigger_method') || 'POST',
+    trigger_headers: value('trigger_headers'),
+    trigger_content_type: value('trigger_content_type') || 'application/json',
+    trigger_body: value('trigger_body') || DEFAULT_TRIGGER_BODY,
+    wecom_callback_enabled: checked('wecom_callback_enabled'),
+    wecom_callback_token: value('wecom_callback_token'),
+    wecom_callback_aes_key: value('wecom_callback_aes_key'),
+    wecom_use_ai: type === 'wecom_ws' ? checked('wecom_bot_use_ai') : checked('wecom_use_ai'),
+    wecom_ai_thinking: checked('wecom_ai_thinking'),
+    wecom_menu: value('wecom_menu'),
+    wecom_app_base_url: value('wecom_app_base_url') || 'https://qyapi.weixin.qq.com',
+    wecom_bot_id: value('wecom_bot_id'),
+    wecom_bot_secret: value('wecom_bot_secret'),
+    wecom_bot_chat_ids: value('wecom_bot_chat_ids'),
+    wecom_bot_ws_url: value('wecom_bot_ws_url') || 'wss://openws.work.weixin.qq.com',
+    wecom_app_corp_id: value('wecom_app_corp_id'),
+    wecom_app_agent_id: value('wecom_app_agent_id'),
+    wecom_app_secret: value('wecom_app_secret'),
+    wecom_app_to_user: value('wecom_app_to_user') || '@all',
+    idle_enabled: events.includes('idle'),
+    idle_days: Number((state.config.notify || {}).idle_days || 7),
+  };
+}
+function openNotifyChannelEditor(index, draft = null) {
+  const isNew = draft != null;
+  const current = isNew ? draft : state.notifyChannels[index];
+  if (!current) return;
+  const editorHTML = notifyChannelFormHTML(current, index);
+  openModal({
+    title: '编辑通知渠道',
+    subtitle: `${NOTIFY_CHANNEL_TYPE_LABELS[current.type] || '通知渠道'} · 类型创建后不可修改`,
+    size: 'rules',
+    body: `<div class="notify-channel-editor" data-edit-index="${index}">${editorHTML}</div>`,
+    footer: `<button class="btn" data-action="modal-close">取消</button><span class="spacer"></span><button class="btn" type="button" id="notify-editor-test">发送测试</button><button class="btn btn-primary" type="button" id="notify-editor-save">保存渠道</button>`,
+    onMount(el, close) {
+      const editor = el.querySelector('.notify-channel-editor');
+      syncNotifyEditorType(editor, current.type);
+      editor.querySelector('[data-wecom-ws-qr]')?.addEventListener('click', () => {
+        openWeComBotQR({
+          onFill: (botID, secret) => {
+            const idInput = editor.querySelector('[data-ch="wecom_bot_id"]');
+            const secretInput = editor.querySelector('[data-ch="wecom_bot_secret"]');
+            const target = editor.querySelector('[data-ch="wecom_bot_chat_ids"]');
+            if (idInput) idInput.value = botID;
+            if (secretInput) secretInput.value = secret;
+            if (target && target.value.trim()) {
+              setTimeout(() => document.querySelector('#notify-editor-save')?.click(), 320);
+            } else {
+              setTimeout(() => target?.focus(), 200);
+              toast('已填入机器人凭据，请填写推送目标 Chat ID 后保存', 'success');
+            }
+          },
+        });
+      });
+      editor.querySelector('[data-wecom-menu-default]')?.addEventListener('click', () => {
+        const area = editor.querySelector('[data-ch="wecom_menu"]');
+        if (area) area.value = defaultWeComMenu();
+      });
+      editor.querySelector('[data-wecom-menu-sync]')?.addEventListener('click', async event => {
+        const button = event.currentTarget;
+        if (isNew || !current.id) { toast('请先保存渠道后再同步菜单', 'error'); return; }
+        const area = editor.querySelector('[data-ch="wecom_menu"]');
+        setLoading(button, true, '同步中');
+        try {
+          const data = await api('/api/notify/wecom/menu', { method: 'POST', body: { channel: current.id, menu: area ? area.value : '' } });
+          toast(data.message || '企业微信菜单已同步', 'success');
+        } catch (err) { toast('同步菜单失败：' + (err.message || '未知错误'), 'error', 5200); }
+        finally { setLoading(button, false); }
+      });
+      editor.querySelector('[data-wecom-callback-copy]')?.addEventListener('click', () => {
+        const token = String((((state.config || {}).server || {}).access_token) || '');
+        if (!token) { toast('没有生成访问令牌', 'error'); return; }
+        copyText(wecomCallbackURL(token));
+      });
+      editor.querySelector('[data-ch-template-reset]')?.addEventListener('click', () => {
+        const input = editor.querySelector('[data-ch-template]');
+        if (input) input.value = notifyBaseTemplate(current.type);
+        toast('已恢复当前类型的基础模板', 'success');
+      });
+      el.querySelector('#notify-editor-test')?.addEventListener('click', async event => {
+        const button = event.currentTarget;
+        if (isNew || !current.id) { toast('请先保存渠道后再发送测试', 'error'); return; }
+        setLoading(button, true, '发送中');
+        try {
+          if (current.type === 'trigger') {
+            await api('/api/notify/trigger/test', { method: 'POST', body: {} });
+          } else {
+            await api('/api/notify/test', { method: 'POST', body: { channel: current.id } });
+          }
+          toast('测试通知已发送', 'success');
+        } catch (err) { toast(err.message, 'error', 5200); }
+        finally { setLoading(button, false); }
+      });
+      el.querySelector('#notify-editor-save')?.addEventListener('click', async event => {
+        const button = event.currentTarget;
+        setLoading(button, true, '保存中');
+        try {
+          const updated = readNotifyChannelEditor(editor, current);
+          const data = await api('/api/notify/channel', { method: 'POST', body: updated });
+          const saved = data.channel || updated;
+          if (isNew) state.notifyChannels.push(saved);
+          else state.notifyChannels[index] = saved;
+          if (state.config && state.config.notify) {
+            const channels = state.config.notify.channels || [];
+            const pos = channels.findIndex(ch => ch.id === saved.id);
+            if (pos >= 0) channels[pos] = saved; else channels.push(saved);
+            state.config.notify.channels = channels;
+          }
+          renderNotifyChannelList();
+          close();
+          toast(isNew ? '通知渠道已添加并生效' : '通知渠道已保存并生效', 'success');
+        } catch (err) {
+          toast('保存渠道失败：' + (err.message || '未知错误'), 'error', 5200);
+        } finally {
+          setLoading(button, false);
+        }
+      });
+    },
+  });
+}
+function notifyTriggerButton(ch, index) {
+  if (!ch || ch.type === 'trigger') return '';
+  const trigger = (state.notifyChannels || []).find(item => item && item.type === 'trigger' && item.enabled !== false);
+  const legacy = (state.config && state.config.notify && state.config.notify.trigger) || {};
+  if (!trigger && !(legacy.enabled && String(legacy.url || '').trim())) return '';
+  const label = (trigger && trigger.name) || '触发 Webhook';
+  return `<button class="btn btn-sm" type="button" data-row-trigger-webhook="${index}" title="手动触发 Webhook">${esc(label)}</button>`;
+}
+
+function renderNotifyChannelList() {
+  const box = document.getElementById('notify-channel-list');
+  if (!box) return;
+  if (!state.notifyChannels.length) {
+    box.innerHTML = '<div class="notify-channel-empty">还没有通知渠道，点击「添加通知渠道」创建一个。</div>';
+    return;
+  }
+  box.innerHTML = state.notifyChannels.map((ch, index) => {
+    return `<div class="notify-channel-row" data-index="${index}">
+      <div class="notify-channel-row-main"><strong>${esc(ch.name || '未命名渠道')}</strong><small>${ch.enabled !== false ? '已启用' : '已停用'}</small></div>
+      <div class="notify-channel-row-actions"><button class="btn btn-sm" type="button" data-row-test="${index}">测试</button>${notifyTriggerButton(ch, index)}<button class="btn btn-sm btn-primary" type="button" data-row-edit="${index}">编辑</button><button class="btn btn-sm btn-ghost" type="button" data-row-delete="${index}">删除</button></div>
+    </div>`;
+  }).join('');
+  box.querySelectorAll('[data-row-edit]').forEach(button => button.addEventListener('click', () => openNotifyChannelEditor(Number(button.dataset.rowEdit))));
+  box.querySelectorAll('[data-row-test]').forEach(button => button.addEventListener('click', async event => {
+    const ch = state.notifyChannels[Number(button.dataset.rowTest)];
+    if (!ch?.id) { toast('请先保存渠道后再发送测试', 'error'); return; }
+    setLoading(button, true, '发送中');
+    try {
+      if (ch.type === 'trigger') await api('/api/notify/trigger/test', { method: 'POST', body: {} });
+      else await api('/api/notify/test', { method: 'POST', body: { channel: ch.id } });
+      toast('测试通知已发送', 'success');
+    }
+    catch (err) { toast(err.message, 'error', 5200); }
+    finally { setLoading(button, false); }
+  }));
+  box.querySelectorAll('[data-row-trigger-webhook]').forEach(button => button.addEventListener('click', async event => {
+    const target = event.currentTarget;
+    setLoading(target, true, '触发中');
+    try {
+      await api('/api/notify/trigger/test', { method: 'POST', body: {} });
+      toast('已手动触发 Webhook', 'success');
+    } catch (err) {
+      toast('触发 Webhook 失败：' + (err.message || '未知错误'), 'error', 5200);
+    } finally {
+      setLoading(target, false);
+    }
+  }));
+  box.querySelectorAll('[data-row-delete]').forEach(button => button.addEventListener('click', async () => {
+    const index = Number(button.dataset.rowDelete);
+    if (state.notifyChannels.length <= 1) { toast('至少保留一个通知渠道', 'error'); return; }
+    const ch = state.notifyChannels[index];
+    if (!await confirmDialog({ title: '删除通知渠道', message: `确定删除「${ch.name || '未命名渠道'}」？`, confirmText: '删除' })) return;
+    state.notifyChannels.splice(index, 1);
+    renderNotifyChannelList();
+  }));
+}
+function renderNotifyChannels() {
+  const cfgChannels = (state.config.notify || {}).channels;
+  state.notifyChannels = Array.isArray(cfgChannels) ? JSON.parse(JSON.stringify(cfgChannels)) : [];
+  renderNotifyChannelList();
+  const add = document.getElementById('notify-channel-add');
+  if (add && !add.dataset.bound) {
+    add.dataset.bound = '1';
+    add.addEventListener('click', () => {
+      openNotifyChannelTypePicker(type => {
+        const name = NOTIFY_CHANNEL_TYPE_LABELS[type] || '新通知渠道';
+        openNotifyChannelEditor(-1, defaultNotifyChannel(name, type));
+      });
+    });
+  }
+}
+
+function openWeComBotQR(options = {}) {
+  const fillMode = typeof options.onFill === 'function';
+  openModal({
+    title: '扫码添加企业微信智能机器人',
+    subtitle: '使用企业微信扫码确认，自动添加 WebSocket 机器人渠道',
+    size: 'narrow',
+    body: `<div class="qr-wrap"><div id="wecom-qr-box"><div class="page-loading" style="padding:30px 0"><span class="spinner lg"></span><span>正在获取二维码…</span></div></div><p id="wecom-qr-status">二维码有效期约 5 分钟</p><button class="btn btn-sm hidden" id="wecom-qr-retry">${icon('refresh')}重新获取</button></div>`,
+    footer: '<button class="btn" data-action="modal-close">关闭</button>',
+    onMount(el, close) {
+      const box = el.querySelector('#wecom-qr-box');
+      const status = el.querySelector('#wecom-qr-status');
+      const retry = el.querySelector('#wecom-qr-retry');
+      let timer = null;
+      let scode = '';
+      const stop = () => { if (timer) { clearInterval(timer); timer = null; } };
+      const poll = async () => {
+        if (!el.isConnected || !scode) { stop(); return; }
+        try {
+          const data = await api('/api/notify/wecom/ws/qr/poll?scode=' + encodeURIComponent(scode) + (fillMode ? '&mode=fill' : ''));
+          if (fillMode && data.status === 'success' && data.bot_id && data.secret) {
+            stop();
+            options.onFill(data.bot_id, data.secret);
+            close();
+            toast('已填入企业微信智能机器人凭据', 'success');
+          } else if (data.status === 'success' && data.channel) {
+            stop();
+            const saved = data.channel;
+            const list = state.notifyChannels;
+            let index = list.findIndex(ch => ch.id === saved.id);
+            if (index >= 0) list[index] = saved; else { list.push(saved); index = list.length - 1; }
+            if (state.config && state.config.notify) {
+              const channels = state.config.notify.channels || [];
+              const pos = channels.findIndex(ch => ch.id === saved.id);
+              if (pos >= 0) channels[pos] = saved; else channels.push(saved);
+              state.config.notify.channels = channels;
+            }
+            renderNotifyChannelList();
+            close();
+            toast(data.created ? '已通过扫码添加企业微信智能机器人' : '该机器人渠道已存在', 'success');
+            setTimeout(() => openNotifyChannelEditor(index), 260);
+          } else if (data.status === 'expired' || data.status === 'failed') {
+            stop();
+            status.textContent = data.status === 'expired' ? '二维码已过期，请重新获取' : '扫码失败，请重新获取';
+            retry.classList.remove('hidden');
+          } else {
+            status.textContent = '等待企业微信扫码确认…';
+          }
+        } catch (err) {
+          stop();
+          status.textContent = '查询失败：' + (err.message || '未知错误');
+          retry.classList.remove('hidden');
+        }
+      };
+      const start = async () => {
+        stop();
+        scode = '';
+        retry.classList.add('hidden');
+        box.innerHTML = '<div class="page-loading" style="padding:30px 0"><span class="spinner lg"></span><span>正在获取二维码…</span></div>';
+        status.textContent = '二维码有效期约 5 分钟';
+        try {
+          const data = await api('/api/notify/wecom/ws/qr/start', { method: 'POST', body: {} });
+          scode = data.scode || '';
+          box.innerHTML = `<img class="qr-image" alt="企业微信扫码添加智能机器人" src="${esc(data.image || '')}">`;
+          timer = setInterval(poll, Math.max(2, Number(data.poll_interval) || 3) * 1000);
+        } catch (err) {
+          status.textContent = '获取二维码失败：' + (err.message || '未知错误');
+          retry.classList.remove('hidden');
+        }
+      };
+      retry.addEventListener('click', start);
+      start();
+      el.addEventListener('click', event => { if (event.target.closest('[data-action="modal-close"]')) stop(); });
+    },
+  });
+}
+function collectNotifyChannels() {
+  return state.notifyChannels.map(ch => ({ ...ch }));
+}
+function renderResourceStats() {
+  const box = document.getElementById('resource-stats');
+  if (!box) return;
+  const r = (state.status || {}).resources;
+  if (!r) { box.innerHTML = '<span class="hint">暂无资源数据</span>'; return; }
+  const bytes = value => (typeof fmtSize === 'function' ? fmtSize(Number(value) || 0) : (Number(value) || 0) + ' B');
+  const uptime = seconds => {
+    let s = Number(seconds) || 0;
+    const days = Math.floor(s / 86400); s %= 86400;
+    const hours = Math.floor(s / 3600); s %= 3600;
+    const mins = Math.floor(s / 60);
+    return (days ? days + ' 天 ' : '') + (hours ? hours + ' 小时 ' : '') + mins + ' 分钟';
+  };
+  const rows = [
+    ['运行时间', uptime(r.uptime_seconds)],
+    ['内存 RSS', bytes(r.rss_bytes)],
+    ['Go Heap', bytes(r.heap_alloc_bytes)],
+    ['Goroutine', String(r.goroutines || 0)],
+    ['数据库', bytes(r.database_bytes)],
+    ['海报缓存', bytes(r.poster_bytes)],
+    ['配置文件', bytes(r.config_bytes)],
+    ['磁盘已用', (Number(r.disk_used_percent) || 0).toFixed(1) + '% · ' + bytes(r.disk_free_bytes) + ' 可用'],
+    ['运行环境', (r.go_version || '') + ' · ' + (r.os || '') + '/' + (r.arch || '')],
+    ['CPU 核心', String(r.num_cpu || 0)],
+    ['订阅 / 历史', (r.feed_count || 0) + ' / ' + (r.history_count || 0)],
+    ['通知渠道', String(r.notification_channel_count || 0)],
+  ];
+  box.innerHTML = rows.map(([label, value]) => `<div class="resource-item"><span>${esc(label)}</span><strong>${esc(value)}</strong></div>`).join('');
+}
+
 function renderSettingsPage() {
   state.settingsTab = 'form';
   const cfg = state.config;
@@ -739,15 +1241,24 @@ function renderSettingsPage() {
       <section class="card">
         <div class="section-title"><span class="ico">${icon('server')}</span><div><h3>服务与访问</h3><p>Web UI 监听地址、登录保护与代理</p></div></div>
         <div class="section-body">
-          <details class="advanced-settings">
-            <summary>高级设置</summary>
             <div class="form-grid">
               <label class="field"><span>监听地址</span><input class="input" id="set-host" value="${esc(cfg.server.host)}" placeholder="0.0.0.0"><span class="hint">0.0.0.0 表示监听所有网卡，127.0.0.1 仅本机。</span></label>
               <label class="field"><span>端口</span><input class="input" id="set-port" type="number" min="1" max="65535" value="${cfg.server.port}"></label>
-              <label class="field span-2"><span>访问令牌（可选）</span><input class="input mono" id="set-token" value="${esc(cfg.server.access_token || '')}" placeholder="留空表示不启用"><span class="hint">设置后所有 API 请求都需要 <code>X-Access-Token</code>。UI 会自动记住当前令牌。</span></label>
+              <label class="field span-2"><span>访问令牌（可选）</span><div class="field-row"><input class="input mono" id="set-token" value="${esc(cfg.server.access_token || '')}" placeholder="留空表示不启用"><button class="btn btn-sm" type="button" id="set-token-generate">生成令牌</button></div><span class="hint">用于脚本或第三方调用 API 的可选访问凭证；设置后 API 请求需携带 <code>X-Access-Token</code>，与 Web UI 登录密码独立，不替代登录保护。</span></label>
               <label class="field span-2"><span>Web UI 登录保护</span><span class="check" style="height:36px"><span class="switch"><input type="checkbox" id="set-auth-enabled" ${cfg.server.auth_enabled ? 'checked' : ''}><span></span></span><span>启用后打开 Web UI 需要账号和密码</span></span></label>
               <label class="field"><span>登录账号</span><input class="input" id="set-auth-username" value="${esc(cfg.server.auth_username || '')}" placeholder="例如 admin" autocomplete="username"></label>
               <label class="field"><span>登录密码</span><input class="input" id="set-auth-password" type="password" placeholder="${cfg.server.auth_enabled ? '留空表示不修改' : '默认 admin'}" autocomplete="new-password"><span class="hint">默认账号和密码都是 admin；修改后下次打开页面需要重新登录。</span></label>
+              <label class="field"><span>登录失败上限</span><input class="input" id="set-login-max" type="number" min="1" max="100" value="${Number(cfg.server.login_max_attempts || 5)}"><span class="hint">同一 IP 连续失败超过上限后冷却 5 分钟</span></label>
+              <label class="field span-2"><span>登录白名单 IP</span><textarea class="textarea mono" id="set-login-whitelist" rows="3" placeholder="127.0.0.1&#10;192.168.1.0/24">${esc((cfg.server.login_whitelist || []).join('\n'))}</textarea><span class="hint">每行一个 IP 或 CIDR；白名单 IP 不受登录失败冷却限制</span></label>
+              <div class="field span-2"><button class="btn btn-sm" type="button" id="auth-logout">${icon('logout')}退出当前 Web UI 登录</button></div>
+            </div>
+            ${restartHint}
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="section-title"><span class="ico">${icon('link')}</span><div><h3>网络代理</h3><p>HTTP / SOCKS5 代理与连通性测试</p></div></div>
+        <div class="section-body">
               <label class="field span-2"><span>启用网络代理</span><span class="check" style="height:36px"><span class="switch"><input type="checkbox" id="set-proxy-enabled" ${cfg.proxy.enabled !== false ? 'checked' : ''}><span></span></span><span>关闭后站点代理和代理测试都不会使用这个代理</span></span></label>
               <label class="field"><span>代理类型</span><select class="select" id="set-proxy-type"><option value="http" ${((cfg.proxy.type || 'http') === 'http') ? 'selected' : ''}>HTTP</option><option value="socks5" ${(cfg.proxy.type === 'socks5') ? 'selected' : ''}>SOCKS5</option></select><span class="hint">支持 HTTP 和 SOCKS5。</span></label>
               <label class="field"><span>代理地址</span><input class="input mono" id="set-proxy" value="${esc(cfg.proxy.http)}" placeholder="http://127.0.0.1:10809"><span class="hint">可填完整地址或 host:port；需要认证时填写下方用户名密码。</span></label>
@@ -778,10 +1289,6 @@ function renderSettingsPage() {
                   <div class="proxy-test-metrics"><span class="badge" id="proxy-test-status">无状态</span><span class="badge" id="proxy-test-latency">-- ms</span></div>
                 </div>
               </div>
-              <div class="field span-2"><button class="btn btn-sm" type="button" id="auth-logout">${icon('logout')}退出当前 Web UI 登录</button></div>
-            </div>
-            ${restartHint}
-          </details>
         </div>
       </section>
 
@@ -799,6 +1306,11 @@ function renderSettingsPage() {
           </div>
           <div class="notice">${icon('info')}<span>AI 不会直接删除或修改订阅；完整权限下也必须经过页面二次确认。</span></div>
         </div>
+      </section>
+
+      <section class="card">
+        <div class="section-title"><span class="ico">${icon('server')}</span><div><h3>资源占用</h3><p>内存、Goroutine、磁盘与缓存占用</p></div></div>
+        <div class="section-body"><div class="resource-grid" id="resource-stats"></div></div>
       </section>
 
       <section class="card">
@@ -849,6 +1361,9 @@ function renderSettingsPage() {
           <div class="section-subtitle" style="margin-top:16px">任务行为</div>
           <div class="form-grid">
             <label class="field"><span>失败重试次数</span><input class="input" id="set-retry" type="number" min="0" max="100" value="${Number((cfg.offline || {}).retry || 0)}"><span class="hint">115 提交失败后重试的次数。</span></label>
+            <label class="field"><span>下载超时（分钟）</span><input class="input" id="set-notify-timeout" type="number" min="1" max="10080" value="${Number((cfg.notify || {}).download_timeout_minutes || 180)}"><span class="hint">超过该分钟数仍未离线完成时发送失败通知。</span></label>
+            <label class="field span-2"><span>启用摸鱼检测</span><span class="check" style="height:36px"><span class="switch"><input type="checkbox" id="set-lab-auto-backup-idle" ${(cfg.lab || {}).auto_backup_idle ? 'checked' : ''}><span></span></span><span>超过摸鱼天数没有更新时，检查缺失集数并补充备用 RSS；是否推送消息由通知事件控制</span></span></label>
+            <label class="field"><span>摸鱼天数</span><input class="input" id="notify-idle-days" type="number" min="1" max="3650" value="${Number((cfg.notify || {}).idle_days || 7)}"><span class="hint">默认 7 天；每天最多触发一次。</span></label>
             <label class="field"><span>跳过 x.5 集</span><span class="check" style="height:36px"><span class="switch"><input type="checkbox" id="set-skip-x5" ${(cfg.offline || {}).skip_x5 ? 'checked' : ''}><span></span></span><span>跳过 12.5 这类集数</span></span></label>
             <label class="field span-2"><span>运行后自动清理</span><span class="check" style="height:36px"><span class="switch"><input type="checkbox" id="set-auto-clear" ${(cfg.offline || {}).auto_clear_completed ? 'checked' : ''}><span></span></span><span>全部/自动运行结束后，清理 115 已完成离线任务（不删除文件）</span></span></label>
             <label class="field span-2"><span>订阅完成后自动停用</span><span class="check" style="height:36px"><span class="switch"><input type="checkbox" id="set-auto-disable-completed" ${(cfg.offline || {}).auto_disable_completed ? 'checked' : ''}><span></span></span><span>达到总集数后自动标记完成并改为未启用</span></span></label>
@@ -863,7 +1378,7 @@ function renderSettingsPage() {
 
 
       <section class="card">
-        <div class="section-title"><span class="ico">${icon('download')}</span><div><h3>qBittorrent</h3><p>本地下载器：115 失败后的最后兜底</p></div><button class="help-dot" type="button" id="qb-settings-help" title="查看 qBittorrent 设置说明" style="margin-left:auto">?</button><span class="badge ${(cfg.downloader || {}).qbittorrent && cfg.downloader.qbittorrent.enabled ? 'badge-success' : ''}">${(cfg.downloader || {}).qbittorrent && cfg.downloader.qbittorrent.enabled ? '已开启' : '未开启'}</span></div>
+        <div class="section-title"><span class="ico">${icon('download')}</span><div><h3>qBittorrent 兜底（未验证）</h3><p>本地下载器：115 失败后的最后兜底</p></div><button class="help-dot" type="button" id="qb-settings-help" title="查看 qBittorrent 设置说明" style="margin-left:auto">?</button><span class="badge ${(cfg.downloader || {}).qbittorrent && cfg.downloader.qbittorrent.enabled ? 'badge-success' : ''}">${(cfg.downloader || {}).qbittorrent && cfg.downloader.qbittorrent.enabled ? '已开启' : '未开启'}</span></div>
         <div class="section-body">
           <label class="field"><span>启用 qBittorrent</span><span class="check" style="height:36px"><span class="switch"><input type="checkbox" id="set-qb-enabled" ${(cfg.downloader || {}).qbittorrent && cfg.downloader.qbittorrent.enabled ? 'checked' : ''}><span></span></span><span>115 失败达到阈值后提交本地 qBittorrent</span></span></label>
           <div class="form-grid">
@@ -926,6 +1441,13 @@ function renderSettingsPage() {
           <div class="notice">${icon('info')}<span>用于订阅海报、BGM 评分和剧集标题查询；只修改 API 地址，不会改变订阅里保存的 BGM 链接。</span></div>
         </div>
       </section>
+
+      <section class="card">
+        <div class="section-title"><span class="ico">${icon('link')}</span><div><h3>Mikan 站点</h3><p>用于生成 Mikan RSS 地址的站点地址和镜像</p></div></div>
+        <div class="section-body">
+          <label class="field span-2"><span>Mikan 站点地址</span><input class="input mono" id="set-mikan-host" value="${esc((cfg.subscription || {}).mikan_host || 'https://mikanani.me')}" placeholder="https://mikanani.me"><span class="hint">只修改 Mikan 站点/镜像地址，不是 API；默认 https://mikanani.me，可改为 https://mikanime.tv。</span></label>
+        </div>
+      </section>
       <section class="card">
         <div class="section-title"><span class="ico">${icon('clock')}</span><div><h3>自动运行</h3><p>定时检查启用中的订阅并提交新条目</p></div><span style="margin-left:auto" class="badge ${(cfg.auto || {}).enabled ? 'badge-success' : ''}">${(cfg.auto || {}).enabled ? '已开启' : '未开启'}</span></div>
         <div class="section-body">
@@ -934,81 +1456,30 @@ function renderSettingsPage() {
             <label class="field"><span>自动订阅间隔（分钟）</span><input class="input" id="set-auto-interval" type="number" min="1" max="10080" value="${Number((cfg.auto || {}).interval_minutes || 30)}"><span class="hint">每隔多少分钟自动检查启用的订阅。</span></label>
             <label class="field"><span>启动时立即运行</span><span class="check" style="height:36px"><span class="switch"><input type="checkbox" id="set-auto-run-on-start" ${(cfg.auto || {}).run_on_start ? 'checked' : ''}><span></span></span><span>服务启动后先跑一次</span></span></label>
             <label class="field"><span>RSS 超时（秒）</span><input class="input" id="set-rss-timeout" type="number" min="1" max="300" value="${Number((cfg.subscription || {}).rss_timeout_seconds || 20)}"><span class="hint">抓取 RSS 的网络超时时间。</span></label>
-            <label class="field"><span>Mikan 站点地址</span><input class="input mono" id="set-mikan-host" value="${esc((cfg.subscription || {}).mikan_host || 'https://mikanani.me')}"><span class="hint">用于生成 Mikan RSS 地址，可改为镜像站。</span></label>
           </div>
           <div class="notice">${icon('info')}<span>自动运行只处理「启用」状态的订阅。115 未登录或已有运行中的作业时会自动跳过，并在日志中记录。</span></div>
         </div>
       </section>
 
       <section class="card">
-        <div class="section-title"><span class="ico">${icon('bell')}</span><div><h3>通知</h3><p>运行结束后推送纯文本摘要，可包含新增条目标题</p></div></div>
+        <div class="section-title"><span class="ico">${icon('bell')}</span><div><h3>通知</h3><p>多渠道推送，每个渠道独立配置</p></div></div>
         <div class="section-body">
-          <div class="form-grid">
-            <label class="field"><span>通知方式</span><select class="select" id="set-notify-type">
-              <option value="auto" ${((cfg.notify || {}).type || 'auto') === 'auto' ? 'selected' : ''}>自动识别</option>
-              <option value="generic" ${((cfg.notify || {}).type) === 'generic' ? 'selected' : ''}>通用 Webhook</option>
-              <option value="wecom" ${((cfg.notify || {}).type) === 'wecom' ? 'selected' : ''}>企业微信机器人</option>
-            </select><span class="hint">自动识别企业微信机器人地址，否则按通用 JSON Webhook 发送。</span></label>
-            <label class="field"><span>Webhook 地址</span><input class="input mono" id="set-webhook" value="${esc((cfg.notify || {}).webhook || '')}" placeholder="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=..."></label>
-            <label class="field span-2"><span>推送内容</span><div class="ms" data-ms="content"><button type="button" class="ms-trigger" id="ms-content-trigger"><span class="ms-label" id="ms-content-label">选择内容</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 10l5 5 5-5"/></svg></button><div class="ms-menu" id="ms-content-menu">
-              <label class="check-inline"><input type="checkbox" id="notify-content-summary" ${((cfg.notify || {}).content || ['summary','details','errors','time']).includes('summary') ? 'checked' : ''}>运行摘要</label>
-              <label class="check-inline"><input type="checkbox" id="notify-content-details" ${((cfg.notify || {}).content || ['summary','details','errors','time']).includes('details') ? 'checked' : ''}>订阅明细</label>
-              <label class="check-inline"><input type="checkbox" id="notify-content-errors" ${((cfg.notify || {}).content || ['summary','details','errors','time']).includes('errors') ? 'checked' : ''}>错误信息</label>
-              <label class="check-inline"><input type="checkbox" id="notify-content-time" ${((cfg.notify || {}).content || ['summary','details','errors','time']).includes('time') ? 'checked' : ''}>时间</label>
-            </div></div><span class="hint">通知以纯文本发送；企业微信使用 text 消息，通用 Webhook 使用 text/plain。</span></label>
-          </div>
-          <label class="field span-2"><span>推送事件</span><div class="ms" data-ms="events"><button type="button" class="ms-trigger" id="ms-events-trigger"><span class="ms-label" id="ms-events-label">选择事件</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 10l5 5 5-5"/></svg></button><div class="ms-menu" id="ms-events-menu">
-            ${[['run','运行汇总'],['added','添加至云下载'],['completed','下载完成'],['failed','下载失败'],['backup','自动添加备用RSS'],['idle','摸鱼提醒'],['hourly','整点更新'],['wash','洗版完成']].map(([key,label]) => `<label class="check-inline"><input type="checkbox" class="notify-event" data-event="${key}" ${notifyEvents.includes(key) ? 'checked' : ''}>${label}</label>`).join('')}
-          </div></div><span class="hint">单独控制每种事件是否推送；关闭后该事件不会发送。</span></label>
-          <div class="form-grid">
-            <label class="field span-2"><span>摸鱼提醒</span><span class="check" style="height:36px"><span class="switch"><input type="checkbox" id="notify-idle-enabled" ${(cfg.notify || {}).idle_enabled ? 'checked' : ''}><span></span></span><span>订阅超过指定天数没有更新时发送提醒</span></span></label>
-            <label class="field"><span>未更新天数</span><input class="input" id="notify-idle-days" type="number" min="1" max="3650" value="${Number((cfg.notify || {}).idle_days || 7)}"><span class="hint">每天最多提醒一次。</span></label>
-          </div>
-          <label class="field span-2"><span class="label-help">通知模板 <button class="help-dot" type="button" id="notify-template-preview" title="预览通知">?</button></span><textarea class="textarea mono" id="set-notify-template" rows="13" spellcheck="false">${esc((cfg.notify || {}).template || DEFAULT_NOTIFY_TEMPLATE)}</textarea><div class="field-row"><button class="btn btn-sm" type="button" id="notify-template-reset">恢复默认模板</button></div><span class="hint">变量：\${action} \${title} \${score} \${themoviedbName} \${bgmUrl} \${season} \${episode} \${subgroup} \${currentEpisodeNumber} \${totalEpisodeNumber} \${year} \${month} \${date} \${text} \${bgmEpisodeTitle}</span></label>
-          <div class="form-grid">
-            <label class="field span-2"><span>整点推送</span><span class="check" style="height:36px"><span class="switch"><input type="checkbox" id="set-notify-hourly" ${(cfg.notify || {}).hourly_enabled ? 'checked' : ''}><span></span></span><span>在指定整点发送整体更新情况；留空表示每小时</span></span></label>
-            <label class="field span-2"><span>推送整点（0-23）</span><input class="input" id="set-notify-hours" value="${esc(((cfg.notify || {}).hourly_hours || []).join(', '))}" placeholder="例如 0, 6, 12, 18；留空表示每小时"><span class="hint">多个小时用逗号分隔，按服务器本地时间。</span></label>
-            <label class="field span-2"><span>无更新时静默</span><span class="check" style="height:36px"><span class="switch"><input type="checkbox" id="set-notify-skip-no-change" ${(cfg.notify || {}).skip_no_change ? 'checked' : ''}><span></span></span><span>本次没有新增条目且没有错误时，不发送运行汇总通知</span></span></label>
-            <label class="field"><span>下载超时</span><input class="input" id="set-notify-timeout" type="number" min="1" max="10080" value="${Number((cfg.notify || {}).download_timeout_minutes || 180)}"><span class="hint">超过该分钟数仍未离线完成时发送失败通知。</span></label>
-            <label class="field"><span>成功时通知</span><span class="check" style="height:36px"><span class="switch"><input type="checkbox" id="set-notify-success" ${(cfg.notify || {}).on_success ? 'checked' : ''}><span></span></span><span>提交完成后推送</span></span></label>
-            <label class="field"><span>失败时通知</span><span class="check" style="height:36px"><span class="switch"><input type="checkbox" id="set-notify-error" ${(cfg.notify || {}).on_error ? 'checked' : ''}><span></span></span><span>出现错误时推送</span></span></label>
-          </div>
-          <div class="field-row">
-            <button class="btn btn-sm" id="notify-test">${icon('bell')}发送测试通知</button>
-            <span class="hint">使用已保存的配置发送，修改后请先保存。</span>
-          </div>
+          <div id="notify-channel-list"></div>
+          <div class="field-row"><button class="btn btn-sm" type="button" id="notify-channel-add">${icon('plus')}添加通知渠道</button><span class="hint">每个渠道可独立设置地址、事件、模板、Emoji 和整点时间</span></div>
+          <div class="notice">${icon('info')}<span>普通通知和触发 Webhook 都是通知渠道；添加渠道时选择「触发 Webhook」。</span></div>
         </div>
       </section>
-
-      <section class="card">
-        <div class="section-title"><span class="ico">${icon('flow')}</span><div><h3>触发 Webhook</h3><p>通知事件触发外部 API，可调用 Tgto 等 Webhook</p></div></div>
-        <div class="section-body">
-          <label class="field span-2"><span>启用触发 Webhook</span><span class="check" style="height:36px"><span class="switch"><input type="checkbox" id="trigger-webhook-enabled" ${((((cfg.notify || {}).trigger) || {}).enabled) ? 'checked' : ''}><span></span></span><span>独立于上面的普通通知通道；事件命中后再次请求此地址</span></span></label>
-          <label class="field span-2"><span>请求地址</span><input class="input mono" id="trigger-webhook-url" value="${esc((((cfg.notify || {}).trigger) || {}).url || '')}" placeholder="https://tgto.example.com/api/..."></label>
-          <div class="form-grid">
-            <label class="field"><span>请求方法</span><select class="select" id="trigger-webhook-method">${['POST','GET','PUT','PATCH'].map(method => `<option value="${method}" ${(((((cfg.notify || {}).trigger) || {}).method) || 'POST') === method ? 'selected' : ''}>${method}</option>`).join('')}</select></label>
-            <label class="field"><span>Content-Type</span><input class="input mono" id="trigger-webhook-content-type" value="${esc((((cfg.notify || {}).trigger) || {}).content_type || 'application/json')}"></label>
-            <label class="field"><span>超时（秒）</span><input class="input" id="trigger-webhook-timeout" type="number" min="1" max="120" value="${Number((((cfg.notify || {}).trigger) || {}).timeout_seconds || 10)}"></label>
-          </div>
-          <label class="field span-2"><span>请求头</span><textarea class="textarea mono" id="trigger-webhook-headers" rows="3" placeholder="Authorization: Bearer TOKEN&#10;X-Webhook-Source: AniFeed">${esc((((cfg.notify || {}).trigger) || {}).headers || '')}</textarea><span class="hint">每行一个，格式 <code>名称: 值</code>；也可使用下方变量。</span></label>
-          <label class="field span-2"><span>请求体模板</span><textarea class="textarea mono" id="trigger-webhook-body" rows="7" spellcheck="false">${esc((((cfg.notify || {}).trigger) || {}).body || DEFAULT_TRIGGER_BODY)}</textarea><span class="hint">变量：<code>${'${event}'}</code> <code>${'${title}'}</code> <code>${'${status}'}</code> <code>${'${text}'}</code> <code>${'${text_json}'}</code> <code>${'${timestamp}'}</code> <code>${'${payload}'}</code>；<code>text_json</code> 已转义，适合直接放入 JSON。</span></label>
-          <label class="field span-2"><span>触发事件</span><div class="ms" data-ms="trigger-events"><button type="button" class="ms-trigger" id="ms-trigger-events-trigger"><span class="ms-label" id="ms-trigger-events-label">选择事件</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 10l5 5 5-5"/></svg></button><div class="ms-menu" id="ms-trigger-events-menu">
-            ${[['run','运行汇总'],['added','添加至云下载'],['completed','下载完成'],['failed','下载失败'],['backup','自动添加备用RSS'],['idle','摸鱼提醒'],['hourly','整点更新'],['wash','洗版完成']].map(([key,label]) => `<label class="check-inline"><input type="checkbox" class="trigger-event" data-event="${key}" ${((((cfg.notify || {}).trigger) || {}).events || DEFAULT_NOTIFY_EVENTS).includes(key) ? 'checked' : ''}>${label}</label>`).join('')}
-          </div></div></label>
-          <div class="field-row"><button class="btn btn-sm" id="trigger-webhook-test">${icon('bell')}发送触发测试</button><span class="hint">保存后发送；测试会真实请求目标地址。</span></div>
-        </div>
-      </section>
-
       <section class="card">
         <div class="section-title"><span class="ico">${icon('info')}</span><div><h3>关于</h3><p>AniFeed 项目信息</p></div></div>
         <div class="section-body">
           <div class="about-head"><span class="brand-mark"><img src="/logo.webp" alt="AniFeed"></span><div><h2>AniFeed</h2><p>RSS → 115 离线 · 自托管动漫下载管理</p></div></div>
           <div class="kv">
             <div class="kv-row"><span>版本</span><code>v${esc(state.status ? state.status.version : '0.02')}</code></div>
+            <div class="kv-row"><span>官网</span><a href="https://anifeed.dpdns.org/" target="_blank" rel="noopener noreferrer">anifeed.dpdns.org</a></div>
             <div class="kv-row"><span>GitHub</span><a href="https://github.com/huohen92/anifeed" target="_blank" rel="noopener noreferrer">github.com/huohen92/anifeed</a></div>
             <div class="kv-row"><span>许可</span><code>MIT</code></div>
           </div>
-          <div class="notice" style="margin-top:14px">${icon('info')}<span>115 为主下载器；qBittorrent 为本地兜底下载器。</span></div>
+          <div class="notice" style="margin-top:14px">${icon('info')}<span>115 为主下载器；qBittorrent 为本地兜底下载器（未验证）。</span></div>
         </div>
       </section>
 
@@ -1019,7 +1490,6 @@ function renderSettingsPage() {
       <section class="card">
         <div class="section-title"><span class="ico">${icon('beaker')}</span><div><h3>多字幕组</h3><p>实验功能：允许同一番剧保留多个字幕组</p></div></div>
         <div class="section-body">
-          <label class="field span-2"><span>启用备用 RSS 字幕组</span><span class="check" style="height:36px"><span class="switch"><input type="checkbox" id="set-lab-multi-subgroup" ${(cfg.lab || {}).multi_subgroup ? 'checked' : ''}><span></span></span><span>启用后可在订阅中维护主 RSS 和多个备用 RSS 字幕组</span></span></label>
           <label class="field span-2"><span>多 RSS 字幕组共存</span><span class="check" style="height:36px"><span class="switch"><input type="checkbox" id="set-lab-multi-rss" ${(cfg.lab || {}).multi_rss_coexist ? 'checked' : ''}><span></span></span><span>开启后主 RSS 和备用 RSS 都下载，不做跨 RSS 集数覆盖</span></span></label>
         </div>
       </section>
@@ -1058,14 +1528,13 @@ function renderSettingsPage() {
         <div class="section-body">
           <label class="field span-2"><span>自动添加备用字幕组</span><span class="check" style="height:36px"><span class="switch"><input type="checkbox" id="set-lab-auto-backup" ${(cfg.lab || {}).auto_backup_subgroup ? 'checked' : ''}><span></span></span><span>主 RSS 连续多次添加失败后，自动补充有缺失集数的备用字幕组 RSS</span></span></label>
           <label class="field"><span>主 RSS 连续添加失败次数</span><input class="input" id="set-lab-auto-backup-failures" type="number" min="1" max="20" value="${Number((cfg.lab || {}).auto_backup_failures || 2)}"><span class="hint">主 RSS 连续添加失败达到该次数后触发检查。</span></label>
-          <label class="field span-2"><span>摸鱼后自动补充备用 RSS</span><span class="check" style="height:36px"><span class="switch"><input type="checkbox" id="set-lab-auto-backup-idle" ${(cfg.lab || {}).auto_backup_idle ? 'checked' : ''}><span></span></span><span>订阅超过「通知 → 摸鱼提醒天数」没有更新时，自动检查缺失集数并补充备用 RSS，不要求配置 Webhook</span></span></label>
           <label class="field span-2"><span>跳过使用集数偏移的番剧</span><span class="check" style="height:36px"><span class="switch"><input type="checkbox" id="set-lab-auto-backup-skip-offset" ${(cfg.lab || {}).auto_backup_skip_offset ? 'checked' : ''}><span></span></span><span>主 RSS 已设置集数偏移时不自动添加备用 RSS；备用 RSS 本身按 TMDB 顺序，不需要继承偏移</span></span></label>
           <label class="field span-2"><span>自动校正备用 RSS 偏移</span><span class="check" style="height:36px"><span class="switch"><input type="checkbox" id="set-lab-auto-offset" ${(cfg.lab || {}).auto_offset ? 'checked' : ''}><span></span></span><span>用 TMDB 分集 + 发布日期匹配，自动计算备用 RSS 的季数和偏移</span></span></label>
           <div class="field span-2"><div class="notice">${icon('info')}<span>优先级：先执行「跳过使用集数偏移的番剧」；跳过命中后不会自动添加备用 RSS，也不会计算偏移。未跳过时才由「自动校正备用 RSS 偏移」计算季数和偏移。</span></div></div>
           <label class="field"><span>偏移匹配样本数</span><div class="field-row"><input class="input" id="set-lab-auto-offset-samples" type="number" min="1" max="20" value="${Number((cfg.lab || {}).auto_offset_samples || 3)}"><button class="help-dot" type="button" id="auto-offset-samples-help" title="查看说明">?</button></div></label>
           <label class="field span-2"><span>自动应用规则</span><span class="check" style="height:36px"><span class="switch"><input type="checkbox" id="set-lab-auto-apply" ${(cfg.lab || {}).auto_apply_rules ? 'checked' : ''}><span></span></span><span>自动添加的备用字幕组使用自动应用最佳规则</span></span></label>
           <label class="field span-2"><span>显示表单提示</span><span class="check" style="height:36px"><span class="switch"><input type="checkbox" id="set-lab-hide-hints" ${!(cfg.lab || {}).hide_hints ? 'checked' : ''}><span></span></span><span>关闭后隐藏字段说明文字与 ? / ! 帮助入口（给熟练用户的清爽模式）</span></span></label>
-          <div class="notice">${icon('info')}<span>自动备用相关选项已接入运行流程；摸鱼触发使用「通知 → 摸鱼提醒天数」，不需要配置 Webhook。</span></div>
+          <div class="notice">${icon('info')}<span>自动备用相关选项已接入运行流程；摸鱼检测在「保存与任务行为 → 任务行为」中设置，不需要配置 Webhook。</span></div>
         </div>
       </section>
       <section class="card">
@@ -1079,7 +1548,7 @@ function renderSettingsPage() {
         <div class="section-title"><span class="ico">${icon('filter')}</span><div><h3>自动应用最佳规则</h3><p>语言、字幕、容器和分辨率的自动选择顺序</p></div><span style="margin-left:auto" class="badge ${(cfg.offline || {}).auto_rules ? 'badge-success' : ''}">${(cfg.offline || {}).auto_rules ? '已开启' : '未开启'}</span></div>
         <div class="section-body">
           <label class="field span-2"><span>使用自动规则</span><span class="check" style="height:36px"><span class="switch"><input type="checkbox" id="set-auto-rules" ${(cfg.offline || {}).auto_rules ? 'checked' : ''}><span></span></span><span>打开「规则与匹配」时，自动按下方优先级选择最佳规则（可再手动调整）</span></span></label>
-          <div class="hint" style="margin:8px 0">每个分类都可以单独添加、移除和排序；当前 RSS 不存在的选项会自动跳过。</div>
+          <div class="hint" style="margin:8px 0">每行一个分类，用逗号分隔；从左到右优先，不存在的选项会自动跳过。</div>
           <div id="priority-editor"></div>
         </div>
       </section>
@@ -1093,40 +1562,26 @@ function renderSettingsPage() {
       <section class="card">
         <div class="section-title"><span class="ico">${icon('image')}</span><div><h3>个性化</h3><p>背景、玻璃效果、强调色与导航配色</p></div></div>
         <div class="section-body">
-          <div class="notice">${icon('info')}<span>视觉效果保存在本机浏览器；背景图片上传到服务器，可分别管理电脑端和移动端，修改即时生效。</span></div>
+          <div class="notice">${icon('info')}<span>视觉效果保存在本机浏览器；背景支持图片 URL、随机 API 或已保存图片，电脑端和移动端分别管理。</span></div>
           <div class="af-blocks">
           <div class="af-block">
-            <div class="af-block-title">背景图片 <small>上传到服务器；电脑端和移动端分别管理</small></div>
+            <div class="af-block-title">背景图片 <small>图片 URL / API；电脑端和移动端分别管理</small></div>
             <div class="af-device-tabs" id="af-bg-device">
               <button type="button" data-device="desktop">电脑端</button>
               <button type="button" data-device="mobile">移动端</button>
             </div>
-            <div class="af-row">
-              <input class="input" id="af-bg-url" placeholder="https://example.com/bg.jpg 或 API 地址">
-              <button class="btn btn-sm" id="af-bg-apply" type="button">应用</button>
-              <button class="btn btn-sm" id="af-bg-upload" type="button">${icon('upload')}批量上传</button>
-              <button class="btn btn-sm btn-danger" id="af-bg-clear" type="button">清除选择</button>
-              <input type="file" id="af-bg-file" accept="image/*" multiple hidden>
-            </div>
-            <div class="af-row af-bg-mode-row">
-              <select class="select" id="af-bg-mode"><option value="single">显示指定图片</option><option value="none">不显示背景</option></select>
-              <span class="af-hint" id="af-bg-count">0 张图片</span>
-            </div>
+            <div class="af-row"><span class="af-hint">点击背景图片使用；使用中再次点击或双击上传</span></div>
+            <div class="af-row"><span class="af-hint" id="af-bg-count">0 张图片</span></div>
             <div class="af-bg-gallery" id="af-bg-gallery"></div>
-            <div class="af-bg-preview" id="af-bg-preview">未设置背景</div>
-            <div class="af-hint">图片保存在服务器；电脑端和移动端可使用不同背景。建议单张不超过 10MB。</div>
-            <label class="field" style="margin-top:10px"><span>图片模糊 <span class="af-slider-value" id="af-bg-blur-val">8px</span></span><input class="af-slider" id="af-bg-blur" type="range" min="0" max="30" step="1"></label>
+            <input type="file" id="af-bg-file" accept="image/*" multiple hidden>
+            <div class="af-hint">点击 API 图片可修改地址；随机 API 仅在进入页面或强制刷新浏览器时重新请求。</div>
           </div>
           <div class="af-block">
-            <div class="af-block-title">玻璃效果 <small>设置背景图后自动启用</small></div>
+            <div class="af-block-title">玻璃效果 <small>背景模糊、圆角与悬浮统一在这里调整</small></div>
             <div class="af-grid">
               <label class="field"><span>面板模糊 <span class="af-slider-value" id="af-blur-val">14px</span></span><input class="af-slider" id="af-blur" type="range" min="0" max="30" step="1"></label>
               <label class="field"><span>面板不透明度 <span class="af-slider-value" id="af-alpha-val">72%</span></span><input class="af-slider" id="af-alpha" type="range" min="35" max="100" step="1"></label>
-            </div>
-          </div>
-          <div class="af-block">
-            <div class="af-block-title">圆角与悬浮 <small>卡片、按钮、输入框统一生效</small></div>
-            <div class="af-grid">
+              <label class="field"><span>图片模糊 <span class="af-slider-value" id="af-bg-blur-val">8px</span></span><input class="af-slider" id="af-bg-blur" type="range" min="0" max="30" step="1"></label>
               <label class="field"><span>圆角 <span class="af-slider-value" id="af-radius-val">16px</span></span><input class="af-slider" id="af-radius" type="range" min="4" max="28" step="1"></label>
               <label class="field"><span>悬浮阴影 <span class="af-slider-value" id="af-elev-val">45%</span></span><input class="af-slider" id="af-elev" type="range" min="0" max="100" step="1"></label>
             </div>
@@ -1156,7 +1611,7 @@ function renderSettingsPage() {
               <button class="btn btn-sm btn-danger" id="af-reset" type="button">恢复默认</button>
             </div>
             <div class="af-hint" id="af-io-hint">「导出 JSON」导出的是主题 JSON（背景图、模糊、配色、导航色、明暗模式），与下方「导入 JSON」对应。</div>
-            <div class="af-row" style="margin-top:8px"><button class="btn btn-primary btn-sm" id="af-save" type="button">${icon('save')}保存个性化</button><span class="af-hint">修改会即时生效，并保存在本机浏览器</span></div>
+            <div class="af-hint">修改会即时生效；点击页面底部「保存配置」写入当前浏览器。</div>
           </div>
           </div>
         </div>
@@ -1207,6 +1662,8 @@ function renderSettingsPage() {
   renderMatchTemplateSettings();
   renderSubgroupAliasSettings();
   renderGlobalExcludeRules();
+  renderNotifyChannels();
+  renderResourceStats();
 
 
   const logoutButton = $('#auth-logout');
@@ -1217,12 +1674,31 @@ function renderSettingsPage() {
   const saveButtons = [$('#settings-save-2')].filter(Boolean);
   saveButtons.forEach(btn => btn.addEventListener('click', saveSettings));
   const reload = () => { state.dirty = false; loadSettingsPage(); };
-  $('#settings-cancel').addEventListener('click', reload);
+  $('#settings-cancel').addEventListener('click', async () => {
+    if (state.settingsSection === 'personal' && state.personalSnapshot) {
+      try { window.AniFeedTheme?.save?.(state.personalSnapshot); } catch (_) {}
+      if (state.personalServerSnapshot && window.AniFeedTheme?.setServerTheme) {
+        window.AniFeedTheme.setServerTheme(state.personalServerSnapshot);
+        try {
+          await api('/api/theme', { method: 'PUT', body: { desktop: state.personalServerSnapshot.desktop || {}, mobile: state.personalServerSnapshot.mobile || {} } });
+        } catch (_) {}
+      }
+      toast('已放弃个性化修改', 'success', 3200);
+    }
+    reload();
+  });
 
   if (state.settingsTab === 'form') {
     $('#qr-login').addEventListener('click', openQrModal);
+    $('#set-token-generate')?.addEventListener('click', () => {
+      const input = $('#set-token');
+      const bytes = new Uint8Array(24);
+      crypto.getRandomValues(bytes);
+      input.value = [...bytes].map(b => b.toString(16).padStart(2, '0')).join('');
+      input.focus();
+      toast('访问令牌已生成，请保存配置', 'success');
+    });
     $('#logout-btn').addEventListener('click', logout);
-    $('#notify-test').addEventListener('click', testNotification);
     $('#trigger-webhook-test')?.addEventListener('click', async () => {
       try {
         await api('/api/notify/trigger/test', { method: 'POST', body: {} });
@@ -1249,7 +1725,7 @@ function renderSettingsPage() {
         <div class="kv-row"><span>10. 后备</span><code>无法直接映射时按发布日期匹配 TMDB，优先 ANi 搬运组</code></div>
         <div class="kv-row"><span>11. 校验</span><code>样本数达到设置值且一致性 ≥60%</code></div>
         <div class="kv-row"><span>12. 写入</span><code>只写入新添加的备用 RSS，不修改主 RSS/已有备用 RSS</code></div>
-      </div><div class="hint" style="margin-top:10px">「跳过使用集数偏移的番剧」优先级最高；命中后不会添加备用 RSS，也不会执行偏移计算。摸鱼触发使用「通知 → 摸鱼提醒天数」，并且不需要配置 Webhook。</div>`,
+      </div><div class="hint" style="margin-top:10px">「跳过使用集数偏移的番剧」优先级最高；命中后不会添加备用 RSS，也不会执行偏移计算。摸鱼检测在「保存与任务行为 → 任务行为」中设置，并且不需要配置 Webhook。</div>`,
       footer: '<button class="btn btn-primary" data-action="modal-close">知道了</button>',
     }));
     $('#auto-offset-samples-help')?.addEventListener('click', () => openModal({
@@ -1406,52 +1882,14 @@ function renderSitesEditor(focusLast = false) {
   }));
   $$('[data-header-add]', container).forEach((btn, i) => btn.addEventListener('click', () => {
     state.settingsSites[i].headers.push({ key: '', value: '' });
-  cfg.lab = {
-    multi_subgroup: $('#set-lab-multi-subgroup').checked,
-    multi_rss_coexist: $('#set-lab-multi-rss').checked,
-    wash_enabled: $('#set-lab-wash').checked,
-    wash_mode: $('#set-lab-wash-mode').value,
-    wash_schedule_enabled: $('#set-lab-wash-schedule').checked,
-    wash_interval_minutes: Number($('#set-lab-wash-interval').value || 1440),
-    wash_folders: (state.labWashFolders || []).map(item => item.cid).filter(Boolean),
-    preferred_subgroups: [...(state.labPreferred || [])],
-    inactive_subgroups: [...(state.labInactive || [])],
-    auto_backup_subgroup: $('#set-lab-auto-backup').checked,
-    auto_backup_failures: Number($('#set-lab-auto-backup-failures').value || 2),
-    auto_backup_skip_offset: $('#set-lab-auto-backup-skip-offset').checked,
-    auto_backup_idle: $('#set-lab-auto-backup-idle').checked,
-    auto_offset: $('#set-lab-auto-offset').checked,
-    auto_offset_samples: Number($('#set-lab-auto-offset-samples').value || 3),
-    auto_apply_rules: $('#set-lab-auto-apply').checked,
-    hide_hints: !$('#set-lab-hide-hints').checked,
-  };
-  syncSitesFromDom();
+
     renderSitesEditor();
     markDirty();
   }));
   $$('[data-header-remove]', container).forEach(btn => btn.addEventListener('click', () => {
     const siteEl = btn.closest('[data-site-index]');
     const headerEl = btn.closest('[data-header-row]');
-    cfg.lab = {
-    multi_subgroup: $('#set-lab-multi-subgroup').checked,
-    multi_rss_coexist: $('#set-lab-multi-rss').checked,
-    wash_enabled: $('#set-lab-wash').checked,
-    wash_mode: $('#set-lab-wash-mode').value,
-    wash_schedule_enabled: $('#set-lab-wash-schedule').checked,
-    wash_interval_minutes: Number($('#set-lab-wash-interval').value || 1440),
-    wash_folders: (state.labWashFolders || []).map(item => item.cid).filter(Boolean),
-    preferred_subgroups: [...(state.labPreferred || [])],
-    inactive_subgroups: [...(state.labInactive || [])],
-    auto_backup_subgroup: $('#set-lab-auto-backup').checked,
-    auto_backup_failures: Number($('#set-lab-auto-backup-failures').value || 2),
-    auto_backup_skip_offset: $('#set-lab-auto-backup-skip-offset').checked,
-    auto_backup_idle: $('#set-lab-auto-backup-idle').checked,
-    auto_offset: $('#set-lab-auto-offset').checked,
-    auto_offset_samples: Number($('#set-lab-auto-offset-samples').value || 3),
-    auto_apply_rules: $('#set-lab-auto-apply').checked,
-    hide_hints: !$('#set-lab-hide-hints').checked,
-  };
-  syncSitesFromDom();
+  
     const index = Number(siteEl.dataset.siteIndex);
     const hi = Number(headerEl.dataset.headerIndex);
     state.settingsSites[index].headers.splice(hi, 1);
@@ -1629,6 +2067,8 @@ function collectSettings() {
   cfg.server.auth_enabled = $('#set-auth-enabled').checked;
   cfg.server.auth_username = $('#set-auth-username').value.trim();
   cfg.server.auth_password = $('#set-auth-password').value;
+  cfg.server.login_max_attempts = Number($('#set-login-max').value || 5);
+  cfg.server.login_whitelist = $('#set-login-whitelist').value.split(/[\n,，\s]+/).map(v => v.trim()).filter(Boolean);
   cfg.database.path = $('#set-db').value.trim();
   cfg.p115.disable_cache = $('#set-disable-cache').checked;
   cfg.p115.chunk_delay = Number($('#set-chunk-delay').value || 0);
@@ -1712,30 +2152,38 @@ function collectSettings() {
     interval_minutes: Number($('#set-auto-interval').value || 30),
     run_on_start: $('#set-auto-run-on-start').checked,
   };
+  const channels = collectNotifyChannels();
+  const firstChannel = channels[0] || defaultNotifyChannel();
   cfg.notify = {
-    type: $('#set-notify-type').value,
-    webhook: $('#set-webhook').value.trim(),
-    content: ['summary', 'details', 'errors', 'time'].filter(key => $(`#notify-content-${key}`).checked),
-    on_success: $('#set-notify-success').checked,
-    on_error: $('#set-notify-error').checked,
-    idle_enabled: $('#notify-idle-enabled').checked,
+    type: firstChannel.type,
+    webhook: firstChannel.webhook,
+    content: ['summary', 'details', 'errors', 'time'],
+    on_success: true,
+    on_error: true,
+    idle_enabled: firstChannel.events.includes('idle'),
     idle_days: Number($('#notify-idle-days').value || 7),
-    events: [...document.querySelectorAll('.notify-event')].filter(el => el.checked).map(el => el.dataset.event),
-    template: $('#set-notify-template').value,
+    events: firstChannel.events,
+    template: firstChannel.template,
     download_timeout_minutes: Number($('#set-notify-timeout').value || 180),
-    skip_no_change: $('#set-notify-skip-no-change').checked,
-    hourly_enabled: $('#set-notify-hourly').checked,
-    hourly_hours: $('#set-notify-hours').value.split(/[,\s，]+/).map(Number).filter(n => Number.isInteger(n) && n >= 0 && n <= 23),
-    trigger: {
-      enabled: $('#trigger-webhook-enabled').checked,
-      url: $('#trigger-webhook-url').value.trim(),
-      method: $('#trigger-webhook-method').value,
-      headers: $('#trigger-webhook-headers').value,
-      content_type: $('#trigger-webhook-content-type').value.trim(),
-      body: $('#trigger-webhook-body').value,
-      events: [...document.querySelectorAll('.trigger-event')].filter(el => el.checked).map(el => el.dataset.event),
-      timeout_seconds: Number($('#trigger-webhook-timeout').value || 10),
-    },
+    skip_no_change: firstChannel.skip_no_change,
+    emoji_enabled: firstChannel.emoji_enabled,
+    hourly_enabled: firstChannel.hourly_enabled,
+    hourly_hours: firstChannel.hourly_hours,
+    channels,
+    trigger: (() => {
+      const ch = (channels || []).find(item => item.type === 'trigger');
+      return ch ? {
+        enabled: ch.enabled !== false,
+        url: ch.webhook || '',
+        method: ch.trigger_method || 'POST',
+        headers: ch.trigger_headers || '',
+        content_type: ch.trigger_content_type || 'application/json',
+        body: ch.trigger_body || DEFAULT_TRIGGER_BODY,
+        events: ch.events || [],
+        timeout_seconds: 10,
+      } : { enabled: false, url: '', method: 'POST', headers: '', content_type: 'application/json', body: DEFAULT_TRIGGER_BODY, events: [], timeout_seconds: 10 };
+    })(),
+
   };
   cfg.ai = {
     enabled: $('#set-ai-enabled').checked,
@@ -1746,7 +2194,7 @@ function collectSettings() {
     permission: $('#set-ai-permission').value,
   };
   cfg.lab = {
-    multi_subgroup: $('#set-lab-multi-subgroup').checked,
+    multi_subgroup: true,
     multi_rss_coexist: $('#set-lab-multi-rss').checked,
     wash_enabled: $('#set-lab-wash').checked,
     wash_mode: $('#set-lab-wash-mode').value,
@@ -1783,6 +2231,29 @@ async function testNotification(event) {
 
 async function saveSettings(event) {
   const btn = event ? event.currentTarget : null;
+  if (state.settingsSection === 'personal') {
+    if (typeof window.savePersonalization !== 'function') {
+      toast('个性化保存入口尚未就绪', 'error');
+      return;
+    }
+    setLoading(btn, true, '保存中');
+    try {
+      const saved = window.savePersonalization();
+      // Local storage is synchronous; keep the saving state visible briefly.
+      await new Promise(resolve => setTimeout(resolve, 220));
+      toast(saved === false ? '个性化设置保存失败' : '个性化设置已保存', saved === false ? 'error' : 'success', 3200);
+      if (saved !== false) {
+        try {
+          state.personalSnapshot = JSON.parse(JSON.stringify(window.AniFeedTheme?.read?.() || {}));
+          state.personalServerSnapshot = window.AniFeedTheme?.serverTheme ? JSON.parse(JSON.stringify(window.AniFeedTheme.serverTheme() || null)) : null;
+        } catch (_) {}
+      }
+    } finally {
+      setLoading(btn, false);
+    }
+    state.dirty = false;
+    return;
+  }
   const cfg = collectSettings();
   if (cfg.offline.dual_folder && !cfg.offline.final_cid) {
     toast('启用离线后转移到保存文件夹时必须选择默认保存文件夹', 'error', 5200);
@@ -1790,10 +2261,6 @@ async function saveSettings(event) {
   }
   if (cfg.rename.enabled && !cfg.rename.template) {
     toast('启用重命名时必须填写重命名模板', 'error', 5200);
-    return;
-  }
-  if (!cfg.notify.content.length) {
-    toast('至少选择一项通知推送内容', 'error', 5200);
     return;
   }
   setLoading(btn, true, '保存中');

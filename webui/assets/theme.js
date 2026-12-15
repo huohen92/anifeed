@@ -28,6 +28,7 @@
   var bgURL = '';
   var bgReadyURL = '';
   var bgToken = 0;
+  var pageLoadToken = Date.now();
 
   function deviceKey() {
     return window.matchMedia && window.matchMedia('(max-width: 860px)').matches ? 'mobile' : 'desktop';
@@ -42,6 +43,16 @@
     if (settings.mode === 'none') return null;
     serverPickName = settings.selected || '';
     return images.find(function (item) { return item.name === serverPickName; }) || images[0];
+  }
+
+  function themeDevice() {
+    return window.matchMedia && window.matchMedia('(max-width: 860px)').matches ? 'mobile' : 'desktop';
+  }
+  function backgroundProxyURL(url, device) {
+    if ((window.location.protocol === 'https:' && /^http:\/\//i.test(url)) || device !== themeDevice()) {
+      return '/api/theme/proxy?url=' + encodeURIComponent(url) + '&device=' + encodeURIComponent(device);
+    }
+    return url;
   }
 
   function applyBackgroundURL(url) {
@@ -68,19 +79,38 @@
     var img = new Image();
     var mark = function () {
       if (token !== bgToken) return;
-      bgReadyURL = url;
-      root.setAttribute('data-af-bg-ready', 'on');
+      requestAnimationFrame(function () {
+        requestAnimationFrame(function () {
+          if (token !== bgToken) return;
+          bgReadyURL = url;
+          root.setAttribute('data-af-bg-ready', 'on');
+        });
+      });
     };
     img.onload = function () {
       if (img.decode) img.decode().then(mark, mark); else mark();
     };
-    img.onerror = mark;
+    img.onerror = function () {
+      if (!img._afProxyTried && /^https?:\/\//i.test(url) && url.indexOf('/api/theme/proxy') < 0) {
+        img._afProxyTried = true;
+        img.src = '/api/theme/proxy?url=' + encodeURIComponent(url) + '&device=' + encodeURIComponent(themeDevice());
+        return;
+      }
+      mark();
+    };
     img.src = url;
     return true;
   }
 
   function applyServerBackground() {
-    if (serverTheme && (serverTheme[deviceKey()] || {}).mode === 'none') {
+    var settings = (serverTheme && serverTheme[deviceKey()]) || {};
+    if (settings.mode === 'url' && settings.url) {
+      var url = backgroundProxyURL(String(settings.url), themeDevice());
+      url += (url.indexOf('?') >= 0 ? '&' : '?') + '_t=' + pageLoadToken;
+      applyBackgroundURL(url);
+      return true;
+    }
+    if (serverTheme && settings.mode === 'none') {
       applyBackgroundURL('');
       return true;
     }
@@ -155,9 +185,15 @@
     var theme = resolveMode(t);
     if (root.dataset.theme !== theme) root.dataset.theme = theme;
 
-    var nav = NAV_PRESETS[t.nav] || NAV_PRESETS.ink;
-    root.style.setProperty('--af-nav-bg', theme === 'dark' ? nav.dark : nav.light);
-    root.style.setProperty('--af-nav-border', theme === 'dark' ? nav.borderDark : nav.border);
+    var nav = NAV_PRESETS[t.nav];
+    if (nav) {
+      root.style.setProperty('--af-nav-bg', theme === 'dark' ? nav.dark : nav.light);
+      root.style.setProperty('--af-nav-border', theme === 'dark' ? nav.borderDark : nav.border);
+    } else {
+      var custom = /^#[0-9a-fA-F]{6}$/.test(String(t.nav || '')) ? String(t.nav) : NAV_PRESETS.ink.light;
+      root.style.setProperty('--af-nav-bg', custom);
+      root.style.setProperty('--af-nav-border', 'color-mix(in srgb, ' + custom + ' 76%, var(--border))');
+    }
     root.style.setProperty('--af-accent', t.accent || DEFAULTS.accent);
     root.style.setProperty('--af-blur', (Number(t.blur) || 0) + 'px');
     root.style.setProperty('--af-bg-blur', (Number(t.bgBlur) || 0) + 'px');
@@ -219,7 +255,7 @@
       img.onload = function () { if (!done) { done = true; resolve(src); } };
       img.onerror = function () { if (!done) { done = true; reject(new Error('不是可用的图片地址')); } };
       img.src = src;
-      setTimeout(function () { if (!done) { done = true; reject(new Error('图片加载超时')); } }, 12000);
+      setTimeout(function () { if (!done) { done = true; reject(new Error('图片加载超时')); } }, 45000);
     });
   }
 
@@ -286,6 +322,7 @@
     setServerTheme: setServerTheme,
     loadServerTheme: loadServerTheme,
     serverTheme: function () { return serverTheme; },
+    pageToken: pageLoadToken,
   };
 
   apply(read());

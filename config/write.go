@@ -56,6 +56,8 @@ func MarshalTOML(cfg *TOMLConfig) ([]byte, error) {
 	}
 	if cfg.Server.AuthPasswordSalt != "" {
 		writeKV(&b, "auth_password_salt", quote(cfg.Server.AuthPasswordSalt))
+		writeKV(&b, "login_max_attempts", strconv.Itoa(cfg.Server.LoginMaxAttempts))
+		writeKV(&b, "login_whitelist", stringArray(cfg.Server.LoginWhitelist))
 	}
 	b.WriteString("\n")
 
@@ -245,6 +247,11 @@ func MarshalTOML(cfg *TOMLConfig) ([]byte, error) {
 	b.WriteString("\n")
 	writeKV(&b, "on_success", strconv.FormatBool(boolOrDefault(cfg.Notify.OnSuccess, true)))
 	writeKV(&b, "on_error", strconv.FormatBool(boolOrDefault(cfg.Notify.OnError, true)))
+	emojiEnabled := true
+	if cfg.Notify.EmojiEnabled != nil {
+		emojiEnabled = *cfg.Notify.EmojiEnabled
+	}
+	writeKV(&b, "emoji_enabled", strconv.FormatBool(emojiEnabled))
 	writeKV(&b, "idle_enabled", strconv.FormatBool(cfg.Notify.IdleEnabled))
 	idleDays := cfg.Notify.IdleDays
 	if idleDays <= 0 {
@@ -273,6 +280,97 @@ func MarshalTOML(cfg *TOMLConfig) ([]byte, error) {
 	}
 	b.WriteString("]\n")
 	b.WriteString("\n")
+
+	// [[notify.channels]]
+	channels := cfg.Notify.Channels
+	for _, ch := range channels {
+		b.WriteString("[[notify.channels]]\n")
+		writeKV(&b, "id", quote(ch.ID))
+		writeKV(&b, "name", quote(ch.Name))
+		writeKV(&b, "enabled", strconv.FormatBool(ch.Enabled))
+		channelType := ch.Type
+		if channelType == "" {
+			channelType = "auto"
+		}
+		writeKV(&b, "type", quote(channelType))
+		writeKV(&b, "webhook", quote(ch.Webhook))
+		channelEvents := ch.Events
+		if len(channelEvents) == 0 {
+			channelEvents = DefaultNotifyEvents()
+		}
+		writeKV(&b, "events", stringArray(channelEvents))
+		channelContent := ch.Content
+		if len(channelContent) == 0 {
+			channelContent = DefaultNotifyContent()
+		}
+		b.WriteString("content = ")
+		b.WriteString(stringArray(channelContent))
+		b.WriteString("\n")
+		writeKV(&b, "idle_enabled", strconv.FormatBool(ch.IdleEnabled))
+		channelIdleDays := ch.IdleDays
+		if channelIdleDays <= 0 {
+			channelIdleDays = 7
+		}
+		writeKV(&b, "idle_days", strconv.Itoa(channelIdleDays))
+		channelTemplate := ch.Template
+		if strings.TrimSpace(channelTemplate) == "" {
+			channelTemplate = DefaultNotifyTemplate()
+		}
+		writeKV(&b, "template", quote(channelTemplate))
+		writeKV(&b, "template_webhook", quote(ch.TemplateWebhook))
+		writeKV(&b, "template_wecom", quote(ch.TemplateWeCom))
+		writeKV(&b, "template_telegram", quote(ch.TemplateTelegram))
+		writeKV(&b, "template_wecom_app", quote(ch.TemplateWeComApp))
+		writeKV(&b, "emoji_enabled", strconv.FormatBool(ch.EmojiEnabled))
+		writeKV(&b, "skip_no_change", strconv.FormatBool(ch.SkipNoChange))
+		writeKV(&b, "poster_enabled", strconv.FormatBool(ch.PosterEnabled))
+		writeKV(&b, "hourly_enabled", strconv.FormatBool(ch.HourlyEnabled))
+		b.WriteString("hourly_hours = [")
+		for i, hour := range ch.HourlyHours {
+			if i > 0 {
+				b.WriteString(", ")
+			}
+			b.WriteString(strconv.Itoa(hour))
+		}
+		b.WriteString("]\n")
+		if channelType == "telegram" {
+			writeKV(&b, "telegram_api", quote(ch.TelegramAPI))
+			writeKV(&b, "telegram_token", quote(ch.TelegramToken))
+			writeKV(&b, "telegram_chat_ids", stringArray(ch.TelegramChatIDs))
+			writeKV(&b, "telegram_use_ai", strconv.FormatBool(ch.TelegramUseAI))
+			writeKV(&b, "telegram_bot", strconv.FormatBool(ch.TelegramBot))
+		}
+		if channelType == "wecom" || channelType == "wecom_app" {
+			writeKV(&b, "wecom_mode", quote(ch.WeComMode))
+		}
+		if channelType == "trigger" {
+			writeKV(&b, "trigger_method", quote(ch.TriggerMethod))
+			writeKV(&b, "trigger_headers", quote(ch.TriggerHeaders))
+			writeKV(&b, "trigger_content_type", quote(ch.TriggerContentType))
+			writeKV(&b, "trigger_body", quote(ch.TriggerBody))
+		}
+		if channelType == "wecom_app" {
+			writeKV(&b, "wecom_app_base_url", quote(ch.WeComAppBaseURL))
+			writeKV(&b, "wecom_app_corp_id", quote(ch.WeComAppCorpID))
+			writeKV(&b, "wecom_app_agent_id", quote(ch.WeComAppAgentID))
+			writeKV(&b, "wecom_app_secret", quote(ch.WeComAppSecret))
+			writeKV(&b, "wecom_app_to_user", quote(ch.WeComAppToUser))
+			writeKV(&b, "wecom_callback_enabled", strconv.FormatBool(ch.WeComCallbackEnabled))
+			writeKV(&b, "wecom_callback_token", quote(ch.WeComCallbackToken))
+			writeKV(&b, "wecom_callback_aes_key", quote(ch.WeComCallbackAESKey))
+			writeKV(&b, "wecom_use_ai", strconv.FormatBool(ch.WeComUseAI))
+			writeKV(&b, "wecom_ai_thinking", strconv.FormatBool(ch.WeComAIThinking))
+			writeKV(&b, "wecom_menu", quote(ch.WeComMenu))
+		}
+		if channelType == "wecom_ws" {
+			writeKV(&b, "wecom_use_ai", strconv.FormatBool(ch.WeComUseAI))
+			writeKV(&b, "wecom_bot_id", quote(ch.WeComBotID))
+			writeKV(&b, "wecom_bot_secret", quote(ch.WeComBotSecret))
+			writeKV(&b, "wecom_bot_chat_ids", stringArray(ch.WeComBotChatIDs))
+			writeKV(&b, "wecom_bot_ws_url", quote(ch.WeComBotWSURL))
+		}
+		b.WriteString("\n")
+	}
 
 	// [notify.trigger]
 	b.WriteString("[notify.trigger]\n")
@@ -311,6 +409,15 @@ func MarshalTOML(cfg *TOMLConfig) ([]byte, error) {
 	writeKV(&b, "api_key", quote(cfg.AI.APIKey))
 	writeKV(&b, "model", quote(cfg.AI.Model))
 	writeKV(&b, "permission", quote(cfg.AI.Permission))
+	b.WriteString("\n")
+
+	// [telegram]
+	b.WriteString("[telegram]\n")
+	writeKV(&b, "enabled", strconv.FormatBool(cfg.Telegram.Enabled))
+	writeKV(&b, "token", quote(cfg.Telegram.Token))
+	writeKV(&b, "api", quote(cfg.Telegram.API))
+	writeKV(&b, "allowed_chat_ids", stringArray(cfg.Telegram.AllowedChatIDs))
+	writeKV(&b, "use_ai", strconv.FormatBool(cfg.Telegram.UseAI == nil || *cfg.Telegram.UseAI))
 	b.WriteString("\n")
 
 	// [lab]

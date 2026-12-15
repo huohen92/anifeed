@@ -32,6 +32,7 @@ db.sqlite
 
 # fnOS packages
 /dist/
+/.build/
 /*.fpk
 
 # built native binary

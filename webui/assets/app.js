@@ -38,6 +38,7 @@ const ICONS = {
   cloud: '<path d="M17.5 19a4.5 4.5 0 0 0 .5-8.97A6 6 0 0 0 6.1 9.5 4.5 4.5 0 0 0 6.5 19Z"/>',
   hash: '<path d="M5 9h14M5 15h14M9 4 7 20M17 4l-2 16"/>',
   database: '<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.7 4 3 9 3s9-1.3 9-3V5"/><path d="M3 12c0 1.7 4 3 9 3s9-1.3 9-3"/>',
+  users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
   server: '<rect x="2" y="3" width="20" height="7" rx="2"/><rect x="2" y="14" width="20" height="7" rx="2"/><path d="M6 6.5h.01M6 17.5h.01"/>',
   shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/>',
   arrow: '<path d="M5 12h14"/><path d="M13 6l6 6-6 6"/>',
@@ -111,22 +112,22 @@ function urlSubgroupName(rawUrl) {
   }
 }
 
-const DEFAULT_NOTIFY_EVENTS = ['run', 'added', 'completed', 'failed', 'backup', 'idle', 'hourly', 'wash'];
+const DEFAULT_NOTIFY_EVENTS = ['run', 'added', 'completed', 'renamed', 'moved', 'failed', 'backup', 'idle', 'wash'];
 const DEFAULT_TRIGGER_BODY = '{\n  "event": "${event}",\n  "title": "${title}",\n  "status": "${status}",\n  "text": ${text_json},\n  "timestamp": "${timestamp}"\n}';
 
-const DEFAULT_NOTIFY_TEMPLATE = `通知
-事件类型: \${action}
-标题: \${title}
-评分: \${score}
-TMDB标题: \${themoviedbName}
-BGM: \${bgmUrl}
-季: \${season}
-集: \${episode}
-字幕组: \${subgroup}
-进度: \${currentEpisodeNumber}/\${totalEpisodeNumber}
-首播:  \${year}年\${month}月\${date}日
-事件: \${text}
-BGM集标题: \${bgmEpisodeTitle}`;
+const DEFAULT_NOTIFY_TEMPLATE = `\${eventEmoji} 通知
+🏷️ 事件类型: \${action}
+📄 标题: \${title}
+⭐ 评分: \${score}
+🎬 TMDB标题: \${themoviedbName}
+🔗 BGM: \${bgmUrl}
+📺 季: \${season}
+🎞️ 集: \${episode}
+👥 字幕组: \${subgroup}
+📊 进度: \${currentEpisodeNumber}/\${totalEpisodeNumber}
+📅 首播:  \${year}年\${month}月\${date}日
+📌 事件: \${text}
+🎵 BGM集标题: \${bgmEpisodeTitle}`;
 
 const PAGE_META = {
   dashboard: { title: '概览', subtitle: '', icon: 'dashboard' },
@@ -567,6 +568,9 @@ function confirmDialog({ title, message, confirmText = '确认', cancelText = '�
 function applyTheme(theme) {
   document.documentElement.dataset.theme = theme;
   localStorage.setItem('anifeed_theme', theme);
+  if (window.AniFeedTheme && typeof window.AniFeedTheme.apply === 'function') {
+    try { window.AniFeedTheme.apply(); } catch (e) { /* ignore */ }
+  }
   const btn = $('#theme-btn');
   if (btn) btn.innerHTML = icon(theme === 'dark' ? 'sun' : 'moon');
 }
@@ -721,6 +725,7 @@ async function ensureAIModule() {
 }
 
 async function loadAIPage() {
+  if (!document.querySelector('.chat-shell')) $('#view').innerHTML = pageSkeleton('ai');
   await ensureAIModule();
   return window.AniFeedAI.loadPage();
 }
@@ -729,6 +734,7 @@ function syncAINav() {
   const apply = ai => {
     state.aiEnabled = !!((ai || {}).enabled);
     const hide = !state.aiEnabled;
+    document.documentElement.classList.toggle('ai-enabled', !hide);
     document.querySelectorAll('#ai-fab, #ai-fab-mobile, [data-route="ai"]').forEach(el => {
       el.classList.toggle('hidden', hide);
       el.setAttribute('aria-hidden', hide ? 'true' : 'false');
@@ -755,53 +761,155 @@ function renderFatal(message) {
 /* ================================================================
  * Dashboard
  * ================================================================ */
+function skeletonLine(width = '100%', height = 12, top = 8) {
+  return `<div class="skeleton-line" style="width:${width};height:${height}px;margin:${top}px 0 0"></div>`;
+}
+function skeletonPill(width = 48, height = 16) {
+  return `<span class="skeleton-pill" style="width:${width}px;height:${height}px"></span>`;
+}
 function skeletonAnimeCard(kind = 'dashboard') {
-  const badges = kind === 'feeds'
-    ? '<div class="skeleton-line short" style="height:12px;margin:10px 9px"></div>'
-    : '<div class="skeleton-line short" style="height:11px;margin:9px 9px 0"></div><div class="skeleton-line" style="height:11px;margin:5px 9px"></div><div class="skeleton-line short" style="height:11px;margin:0 9px 9px"></div>';
-  return '<article class="anime-card skeleton-card"><div class="skeleton-poster"></div>' + badges + '</article>';
+  if (kind === 'feeds') {
+    return `<article class="anime-card feed-manage-card skeleton-card">
+      <div class="skeleton-poster"></div>
+      <div class="feed-card-tags">${skeletonPill(52, 20)}${skeletonPill(96, 20)}${skeletonPill(52, 20)}</div>
+    </article>`;
+  }
+  return `<article class="anime-card skeleton-card">
+    <div class="skeleton-poster"></div>
+    <div class="skeleton-card-body">
+      ${skeletonLine('78%', 14, 0)}
+      ${skeletonLine('52%', 11, 7)}
+      <div class="skeleton-badge-row">${skeletonPill(46, 19)}${skeletonPill(66, 19)}${skeletonPill(66, 19)}</div>
+    </div>
+  </article>`;
 }
-
 function skeletonStats(count = 4) {
-  return '<div class="stats">' + Array.from({ length: count }).map(() => '<div class="stat skeleton-stat"><div class="skeleton-line short"></div><div class="skeleton-line"></div><div class="skeleton-line short"></div></div>').join('') + '</div>';
+  return '<div class="stats">' + Array.from({ length: count }).map(() => `<div class="card stat skeleton-stat">
+    <span class="skeleton-block skeleton-stat-icon"></span>
+    <div class="stat-copy">
+      ${skeletonLine('48%', 12, 0)}
+      ${skeletonLine('58%', 25, 9)}
+      ${skeletonLine('72%', 11, 8)}
+    </div>
+  </div>`).join('') + '</div>';
 }
-
 function skeletonToolbar() {
   return '<div class="toolbar skeleton-toolbar"><div class="skeleton-block skeleton-toolbar-search"></div><div class="skeleton-block skeleton-toolbar-pill"></div><div class="skeleton-block skeleton-toolbar-pill"></div><span class="spacer"></span><div class="skeleton-block skeleton-toolbar-btn"></div><div class="skeleton-block skeleton-toolbar-btn"></div></div>';
 }
-
+function skeletonSectionHead(titleWidth = 150, subWidth = 230, action = true) {
+  return `<div class="card-head"><div>${skeletonLine(titleWidth + 'px', 17, 0)}${skeletonLine(subWidth + 'px', 11, 8)}</div>${action ? `<div class="right">${skeletonPill(78, 26)}</div>` : ''}</div>`;
+}
+function skeletonSubTabs(active = 'history') {
+  return `<div class="segmented subpage-tabs"><button type="button" disabled class="${active === 'history' ? 'active' : ''}">提交历史</button><button type="button" disabled class="${active === 'tasks' ? 'active' : ''}">离线任务</button></div>`;
+}
+function skeletonTableRows(count = 6, cols = 3) {
+  return Array.from({ length: count }).map(() => '<div class="skeleton-table-row" style="grid-template-columns:repeat(' + cols + ',minmax(0,1fr))">' + Array.from({ length: cols }).map((_, i) => skeletonLine(i === 0 ? '70%' : i === cols - 1 ? '55%' : '88%', 13, 0)).join('') + '</div>').join('');
+}
+function skeletonTableHeader(cols = 3) {
+  return '<div class="skeleton-table-row skeleton-table-head" style="grid-template-columns:repeat(' + cols + ',minmax(0,1fr))">' + Array.from({ length: cols }).map(() => skeletonLine('42%', 11, 0)).join('') + '</div>';
+}
+function skeletonFeedToolbar() {
+  return `<div class="toolbar skeleton-toolbar feed-toolbar">
+    <div class="skeleton-block skeleton-toolbar-search"></div>
+    <div class="skeleton-block skeleton-toolbar-pill"></div>
+    <div class="skeleton-block skeleton-toolbar-pill" style="width:104px"></div>
+    ${skeletonPill(72, 24)}
+    <span class="spacer"></span>
+    <div class="skeleton-block skeleton-toolbar-btn"></div>
+    <div class="skeleton-block skeleton-toolbar-btn"></div>
+    <div class="skeleton-block skeleton-toolbar-btn" style="width:42px"></div>
+    <div class="skeleton-block skeleton-toolbar-btn"></div>
+  </div>`;
+}
+function skeletonFeedGroup(cards = 4) {
+  return `<section class="weekday-group skeleton-feed-group">
+    <div class="weekday-title">${skeletonLine('128px', 17, 0)}${skeletonLine('190px', 11, 7)}</div>
+    <div class="feed-grid">${Array.from({ length: cards }).map(() => skeletonAnimeCard('feeds')).join('')}</div>
+  </section>`;
+}
+function skeletonTaskToolbar() {
+  return `<div class="toolbar tasks-toolbar skeleton-toolbar">
+    <div class="skeleton-block skeleton-toolbar-btn"></div>
+    <div class="skeleton-block skeleton-toolbar-btn"></div>
+    <div class="segmented skeleton-task-tabs">${Array.from({ length: 5 }).map(() => '<span class="skeleton-segment"></span>').join('')}</div>
+    <span class="spacer"></span>
+    <div class="skeleton-block skeleton-toolbar-btn" style="width:96px"></div>
+  </div>`;
+}
+function skeletonHistoryToolbar() {
+  return `<div class="toolbar history-toolbar skeleton-toolbar">
+    <div class="skeleton-block skeleton-toolbar-btn"></div>
+    <div class="skeleton-block skeleton-toolbar-pill" style="width:190px"></div>
+    <div class="skeleton-block skeleton-toolbar-pill" style="width:128px"></div>
+    <span class="spacer"></span>
+    ${skeletonPill(76, 24)}
+  </div>`;
+}
+function skeletonCard(titleWidth, rows = 4, cols = 3) {
+  return `<div class="card">${skeletonSectionHead(titleWidth, 230, false)}<div class="section-body">${skeletonTableHeader(cols)}${skeletonTableRows(rows, cols)}</div></div>`;
+}
+function skeletonLogs() {
+  const bars = Array.from({ length: 16 }).map(() => '<div class="skeleton-log-line"></div>').join('');
+  return `<div class="log-box skeleton-log-box">
+    <div class="log-head"><span class="dots"><i></i><i></i><i></i></span><span>AniFeed · server</span><span class="spacer"></span>
+      <div class="skeleton-log-control" style="width:96px"></div>
+      <div class="skeleton-log-control short"></div>
+      <div class="skeleton-log-control" style="width:64px"></div>
+      <div class="skeleton-log-control short"></div>
+      <div class="skeleton-log-control" style="width:48px"></div>
+    </div>
+    <div class="log-filter-bar"><div class="skeleton-log-control" style="width:106px;height:32px"></div><div class="skeleton-log-control wide" style="flex:1;max-width:none"></div></div>
+    <div class="log-skeleton-body">${bars}</div>
+  </div>`;
+}
+function skeletonAIPage() {
+  return `<div class="chat-shell chat-skeleton">
+    <div class="chat-head">
+      <span class="skeleton-block skeleton-chat-avatar"></span>
+      <div class="chat-id">${skeletonLine('148px', 18, 0)}${skeletonLine('220px', 11, 8)}</div>
+      <div class="chat-actions">${skeletonPill(68, 24)}${skeletonPill(46, 24)}${skeletonPill(46, 24)}</div>
+    </div>
+    <div class="chat-body">
+      <div class="chat-empty">
+        <span class="skeleton-block skeleton-chat-brand"></span>
+        ${skeletonLine('190px', 22, 18)}
+        ${skeletonLine('300px', 12, 12)}
+        <div class="chat-chips">${Array.from({ length: 4 }).map(() => '<span class="skeleton-pill skeleton-chat-chip"></span>').join('')}</div>
+        ${skeletonLine('260px', 11, 14)}
+      </div>
+    </div>
+    <div class="chat-compose"><span class="skeleton-block skeleton-chat-input"></span><span class="skeleton-block skeleton-chat-send"></span></div>
+    <div class="chat-foot">${skeletonLine('180px', 10, 0)}${skeletonLine('70px', 10, 0)}</div>
+  </div>`;
+}
 function pageSkeleton(kind = 'list') {
-  const grid = '<div class="feed-grid">' + Array.from({ length: 6 }).map(() => skeletonAnimeCard('feeds')).join('') + '</div>';
   if (kind === 'dashboard') {
     return skeletonStats(4)
-      + '<section class="dashboard-anime"><div class="card-head"><div><div class="skeleton-line short"></div><div class="skeleton-line short"></div></div></div><div class="anime-grid">' + Array.from({ length: 6 }).map(() => skeletonAnimeCard('dashboard')).join('') + '</div></section>'
-      + '<section class="card"><div class="section-body"><div class="skeleton-line"></div><div class="skeleton-line short"></div><div class="skeleton-line"></div></div></section>';
+      + '<section class="dashboard-anime">' + skeletonSectionHead(150, 240, true) + '<div class="anime-grid">' + Array.from({ length: 6 }).map(() => skeletonAnimeCard('dashboard')).join('') + '</div></section>'
+      + '<section class="card">' + skeletonSectionHead(120, 230, true) + '<div class="section-body">' + skeletonTableHeader(3) + skeletonTableRows(5, 3) + '</div></section>';
   }
   if (kind === 'feeds') {
-    return skeletonToolbar() + '<div class="skeleton-line short" style="margin:2px 2px 10px;height:16px"></div>' + grid;
+    return skeletonFeedToolbar() + skeletonFeedGroup(4) + skeletonFeedGroup(4) + skeletonFeedGroup(4);
   }
   if (kind === 'tasks') {
-    const rows = Array.from({ length: 5 }).map(() => '<div class="skeleton-table-row"><div class="skeleton-line short"></div><div class="skeleton-line"></div><div class="skeleton-line short"></div></div>').join('');
-    return skeletonToolbar() + '<div class="card"><div class="section-body">' + rows + '</div></div><div class="card"><div class="section-body"><div class="skeleton-line short"></div><div class="skeleton-line"></div></div></div>';
+    return skeletonSubTabs('tasks') + skeletonTaskToolbar()
+      + '<div class="card"><div class="table-wrap">' + skeletonTableHeader(6) + skeletonTableRows(5, 6) + '</div></div>'
+      + '<div class="card"><div class="section-title"><span class="ico">' + icon('download') + '</span><div>' + skeletonLine('128px', 16, 0) + skeletonLine('250px', 11, 7) + '</div></div><div class="table-wrap">' + skeletonTableHeader(4) + skeletonTableRows(2, 4) + '</div></div>'
+      + '<div class="sticky-save skeleton-sticky-save"><span class="hint skeleton-line" style="width:300px;height:11px;margin:0"></span><span class="spacer"></span><span class="skeleton-pill" style="width:96px;height:30px"></span><span class="skeleton-pill" style="width:84px;height:30px"></span></div>';
   }
   if (kind === 'history') {
-    const rows = Array.from({ length: 6 }).map(() => '<div class="skeleton-table-row"><div class="skeleton-line short"></div><div class="skeleton-line"></div><div class="skeleton-line short"></div></div>').join('');
-    return skeletonToolbar() + '<div class="card"><div class="section-body">' + rows + '</div></div>';
+    return skeletonSubTabs('history') + skeletonHistoryToolbar() + '<div class="card"><div class="table-wrap">' + skeletonTableHeader(5) + skeletonTableRows(7, 5) + '</div></div>';
   }
-  if (kind === 'logs') {
-    const bars = Array.from({ length: 12 }).map(() => '<div class="skeleton-log-line"></div>').join('');
-    return '<div class="log-box skeleton-log-box"><div class="log-head"><span class="dots"><i></i><i></i><i></i></span><span>AniFeed · server</span><span class="spacer"></span><div class="skeleton-log-control"></div><div class="skeleton-log-control short"></div></div><div class="log-filter-bar"><div class="skeleton-log-control"></div><div class="skeleton-log-control wide"></div></div><div class="log-skeleton-body">' + bars + '</div></div>';
-  }
-  return skeletonToolbar() + grid;
+  if (kind === 'logs') return skeletonLogs();
+  if (kind === 'ai') return skeletonAIPage();
+  return skeletonToolbar() + '<div class="feed-grid">' + Array.from({ length: 6 }).map(() => skeletonAnimeCard('feeds')).join('') + '</div>';
 }
-
 function renderBootSkeleton() {
   const route = currentRoute();
   if (route === 'dashboard') { renderDashboardSkeleton(); return; }
   if (route === 'settings') { renderSettingsSkeleton(); return; }
   $('#view').innerHTML = pageSkeleton(route);
 }
-
 function renderDashboardSkeleton() {
   $('#view').innerHTML = pageSkeleton('dashboard');
 }
@@ -1147,7 +1255,7 @@ function renderFeedsPage() {
         <option value="enabled" ${state.feedStatus === 'enabled' ? 'selected' : ''}>启用</option>
         <option value="disabled" ${state.feedStatus === 'disabled' ? 'selected' : ''}>未启用</option>
       </select>
-      <span class="badge badge-info">${feeds.length} 个订阅</span>
+      <span class="badge badge-info" id="feed-count">${feeds.length} 个订阅</span>
       <span class="spacer"></span>
       <button class="btn" id="manage-feeds">${icon('settings')}管理</button>
       <button class="btn" id="run-all-feeds">${icon('play')}运行全部</button>
@@ -1270,10 +1378,24 @@ function decoratedFeeds() {
   });
 }
 
+function updateFeedCount() {
+  const badge = $('#feed-count');
+  if (!badge) return;
+  const all = decoratedFeeds();
+  const items = all.filter(({ feed, update }) => {
+    const disabled = feed.enabled === false || update.completed;
+    if (state.feedStatus === 'enabled') return !disabled;
+    if (state.feedStatus === 'disabled') return disabled;
+    return true;
+  });
+  badge.textContent = `${items.length} 个订阅`;
+}
+
 function renderFeedList() {
   const container = $('#feed-list');
   if (!container) return;
   const items = decoratedFeeds();
+  updateFeedCount();
   if (!items.length) {
     container.innerHTML = `<div class="card">${emptyBlock('rss', state.feedQuery || state.feedSource ? '没有匹配的订阅' : '还没有订阅',
       state.feedQuery || state.feedSource ? '换个关键词或来源筛选试试。' : '从 Mikan、AniBT、AnimeGarden 或其他 RSS 添加订阅，开始把新番离线到 115。',
@@ -2036,8 +2158,8 @@ function openFolderPicker(onSelect, title = '选择 115 目录') {
 
 function openQBHelp() {
   openModal({
-    title: 'qBittorrent 设置说明',
-    subtitle: '115 失败后的本地兜底下载器',
+    title: 'qBittorrent 兜底（未验证）设置说明',
+    subtitle: '115 失败后的本地兜底下载器（未验证）',
     size: 'browse',
     body: `<div class="notice">${icon('info')}<span>运行方式：115 离线任务连续失败达到阈值后，AniFeed 通过 qB WebUI API 提交同一个磁力/种子，并记录提交状态。qB 完成下载后，AniFeed 只读取任务状态，不会直接移动 qB 文件。</span></div>
       <div class="table-wrap" style="margin-top:14px"><table class="table"><thead><tr><th>设置</th><th>如何填写</th></tr></thead><tbody>
@@ -2063,7 +2185,7 @@ function openNotifyPreview() {
     action: '添加至云下载', title: '青之箱', score: '8.2', themoviedbName: '青之箱',
     bgmUrl: 'https://bgm.tv/subject/548156', season: '1', episode: '6',
     subgroup: 'LoliHouse', currentEpisodeNumber: '6', totalEpisodeNumber: '37',
-    year: '2026', month: '11', date: '27', text: '[LoliHouse] 青之箱 - 06',
+    year: '2026', month: '11', date: '27', text: '[LoliHouse] 青之箱 - 06', eventEmoji: '📥',
     bgmEpisodeTitle: '第6集', failureCount: '0',
   };
   const rendered = raw.replace(/\$\{(\w+)\}/g, (m, key) => fields[key] === undefined ? m : fields[key])
@@ -2123,8 +2245,14 @@ function openNewFeedWithRules(prefill = {}) {
     size: 'rules',
     body: '<div class="stats"><div class="stat"><div class="skeleton-line short"></div><div class="skeleton-line"></div></div><div class="stat"><div class="skeleton-line short"></div><div class="skeleton-line"></div></div></div><div class="card"><div class="section-body"><div class="skeleton-line"></div><div class="skeleton-line short"></div><div class="skeleton-line"></div></div></div>',
   });
-  openRulesModal((filter, exclude) => {
-    openFeedModal(-1, { ...prefill, filter, exclude });
+  openRulesModal((filter, exclude, meta) => {
+    openFeedModal(-1, { ...prefill, filter, exclude,
+      tmdb_id: meta?.tmdb_id || prefill.tmdb_id || '',
+      tmdb_type: meta?.tmdb_type || prefill.tmdb_type || 'tv',
+      rename_season: meta?.rename_season ?? prefill.rename_season ?? 0,
+      rename_offset: meta?.rename_offset ?? prefill.rename_offset ?? 0,
+      total_episodes: meta?.total_episodes ?? prefill.total_episodes ?? 0,
+    });
   }, () => context).finally(() => loading.close());
 }
 
@@ -2159,10 +2287,13 @@ function renderRuleResults(container, data) {
       const renamed = item.renamed
         ? `<code class="preview-renamed">${esc(item.renamed)}</code>`
         : `<span class="form-error">${esc(item.error || '无法生成名称')}</span>`;
+      const sizeBytes = Number(item.size_bytes || 0);
+      const sizeText = sizeBytes > 0 ? (sizeBytes / 1024 / 1024).toFixed(1) + ' MB' : '—';
       return `<tr class="${item.filtered ? 'rule-filtered' : ''} ${item.suggested ? '' : 'preview-skipped'}">
         <td class="numeric" data-label="集数">${item.episode ? esc(String(item.episode)) : '—'}</td>
         <td class="name-cell" data-label="标题"><div class="title">${esc(item.title)}</div></td>
         <td data-label="重命名后">${renamed}</td>
+        <td class="numeric" data-label="大小">${sizeText}</td>
       </tr>`;
     }).join('');
     container.innerHTML = `
@@ -2175,7 +2306,7 @@ function renderRuleResults(container, data) {
       ${!data.one_per_episode ? `<div class="notice" style="margin:6px 0 8px">${icon('info')}<span>当前仅识别并记录，不实际跳过；实际会提交全部规则匹配项。开启「每集只下载一个版本」后才按自动建议提交。</span></div>` : ''}
       ${visible.length ? `<div class="table-wrap rule-result-table-wrap">
         <table class="table rename-preview-table rule-result-compact">
-          <thead><tr><th>集数</th><th>RSS / BT 标题</th><th>重命名后</th></tr></thead>
+          <thead><tr><th>集数</th><th>RSS / BT 标题</th><th>重命名后</th><th>大小</th></tr></thead>
           <tbody>${rows}</tbody>
         </table>
       </div>` : `<div class="empty" style="padding:22px"><span class="hint">当前视图没有条目。</span></div>`}
@@ -2420,8 +2551,24 @@ async function openRulesModal(onApply, getPreviewContext = null) {
     subtitle: (String(initialContext.name || '').trim() ? String(initialContext.name).trim() + ' · ' : '') + '选择字幕组模板，或使用常用规则临时组合；实时显示匹配结果',
     size: 'rules',
     body: `
-      <div class="rules-template-panel"><div class="rules-template-head"><strong>字幕组匹配模板</strong><span id="rules-template-subgroup"></span><span class="hint">选择「全部」表示不限制</span></div><div id="rules-templates" class="rules-templates"></div></div>
-      <div class="rules-active-summary" id="rules-active-summary"></div>
+      <div class="rules-flow-layout">
+        <div class="rules-flow-left">
+          <div class="rules-flow-box">
+            <div class="rules-flow-box-head"><strong>字幕组匹配模板</strong><span id="rules-template-subgroup"></span><span class="hint">选择「全部」表示不限制</span></div>
+            <div id="rules-templates" class="rules-templates"></div>
+            <div class="rules-active-summary" id="rules-active-summary"></div>
+          </div>
+        </div>
+        <div class="rules-flow-box rules-meta-compact">
+          <div class="rules-flow-box-head"><strong>TMDB / 季数 / 偏移</strong><span>选择 RSS 后获取 TMDB，再校正季数和偏移</span></div>
+          <div class="rules-meta-grid">
+            <label class="field span-all"><span>TMDB ID</span><div class="field-row rules-tmdb-line"><a class="rules-tmdb-link" id="rules-tmdb-link" href="https://www.themoviedb.org/tv/${esc(initialContext.tmdb_id || '')}" target="_blank" rel="noopener noreferrer">未关联 TMDB</a><input type="hidden" id="rules-tmdb-id" value="${esc(initialContext.tmdb_id || '')}"><button class="btn btn-sm btn-icon-only" type="button" id="rules-tmdb-auto" title="自动匹配 TMDB ID" aria-label="自动匹配 TMDB ID">${icon('refresh')}</button><button class="btn btn-sm btn-icon-only" type="button" id="rules-tmdb-search" title="搜索 TMDB" aria-label="搜索 TMDB">${icon('search')}</button><select class="select select-compact" id="rules-tmdb-type"><option value="tv" ${(initialContext.tmdb_type || 'tv') === 'tv' ? 'selected' : ''}>TV</option><option value="movie" ${initialContext.tmdb_type === 'movie' ? 'selected' : ''}>Movie</option></select></div></label>
+            <label class="field"><span>季数</span><div class="rules-number"><button type="button" data-step="-1" aria-label="减少季数">−</button><input class="input" id="rules-rename-season" type="number" min="0" max="1000" value="${Number(initialContext.rename_season || 0)}"><button type="button" data-step="1" aria-label="增加季数">+</button></div></label>
+            <label class="field"><span>集数偏移</span><div class="rules-number"><button type="button" data-step="-1" aria-label="减少集数偏移">−</button><input class="input" id="rules-rename-offset" type="number" min="-1000" max="1000" value="${Number(initialContext.rename_offset || 0)}"><button type="button" data-step="1" aria-label="增加集数偏移">+</button></div></label>
+            <label class="field"><span>总集数</span><div class="rules-number"><button type="button" data-step="-1" aria-label="减少总集数">−</button><input class="input" id="rules-total-episodes" type="number" min="0" max="10000" value="${Number(initialContext.total_episodes || 0)}"><button type="button" data-step="1" aria-label="增加总集数">+</button></div></label>
+          </div>
+        </div>
+      </div>
       <div class="rules-quick-panel">
         <details class="rules-quick-fold">
           <summary><strong>常用规则</strong><span class="hint">点击展开选择</span></summary>
@@ -2431,6 +2578,7 @@ async function openRulesModal(onApply, getPreviewContext = null) {
               <button type="button" class="active" data-quick-target="filter">匹配</button>
               <button type="button" data-quick-target="exclude">排除</button>
             </div>
+            <button class="btn btn-sm btn-ghost rules-import-global" type="button" id="rules-import-global-exclude" hidden>导入全局排除</button>
           </div>
           <div class="rules-quick-chips" id="rules-quick-chips"></div>
         </details>
@@ -2454,7 +2602,8 @@ async function openRulesModal(onApply, getPreviewContext = null) {
         <div class="rule-preview"><span>生成规则</span><code id="rules-filter-preview">—</code><code id="rules-exclude-preview">—</code></div>
         <button class="btn btn-sm" type="button" id="rules-clear">清空快捷预设</button>
       </div>
-      <div class="rule-results" id="rules-results"><span class="hint">选择模板后自动显示 RSS 匹配结果</span></div>`,
+      <div class="rule-results" id="rules-results"><span class="hint">选择模板后自动显示 RSS 匹配结果</span></div>
+`,
     footer: `<span class="spacer"></span><button class="btn" data-action="modal-close">取消</button><button class="btn btn-primary" id="rules-apply">${icon('check')}应用到订阅</button>`,
     onMount(el, close) {
       const body = el.querySelector('#rules-body');
@@ -2467,6 +2616,101 @@ async function openRulesModal(onApply, getPreviewContext = null) {
       const templateSubgroup = String(initialContext.subgroup_name || '').trim();
       const baseFilterEl = el.querySelector('#rules-base-filter');
       const baseExcludeEl = el.querySelector('#rules-base-exclude');
+      const rulesTmdbInput = el.querySelector('#rules-tmdb-id');
+      const rulesTmdbType = el.querySelector('#rules-tmdb-type');
+      const rulesSeasonInput = el.querySelector('#rules-rename-season');
+      const rulesOffsetInput = el.querySelector('#rules-rename-offset');
+      const rulesTotalInput = el.querySelector('#rules-total-episodes');
+      const rulesTMDbLink = el.querySelector('#rules-tmdb-link');
+      let rulesTMDbToken = 0;
+      const updateRulesTMDBLink = async (knownTitle = '') => {
+        if (!rulesTMDbLink) return;
+        const id = String(rulesTmdbInput?.value || '').trim();
+        const type = rulesTmdbType?.value || 'tv';
+        if (!id) {
+          rulesTMDbLink.removeAttribute('href');
+          rulesTMDbLink.textContent = '未关联 TMDB';
+          return;
+        }
+        const fallbackTitle = String(initialContext.name || ('ID ' + id)).trim();
+        const setLink = (resolvedType, title) => {
+          rulesTMDbLink.href = 'https://www.themoviedb.org/' + resolvedType + '/' + encodeURIComponent(id);
+          rulesTMDbLink.textContent = (title || fallbackTitle) + ' {tmdbib=' + id + '}';
+        };
+        setLink(type, knownTitle);
+        if (knownTitle) return;
+        const token = ++rulesTMDbToken;
+        const types = type === 'movie' ? ['movie', 'tv'] : ['tv', 'movie'];
+        for (const candidateType of types) {
+          try {
+            const data = await api('/api/tmdb/detail?id=' + encodeURIComponent(id) + '&type=' + encodeURIComponent(candidateType));
+            if (token !== rulesTMDbToken) return;
+            const title = String(data.name || data.title || '').trim();
+            if (!title) continue;
+            if (rulesTmdbType && candidateType !== type) rulesTmdbType.value = candidateType;
+            setLink(candidateType, title);
+            return;
+          } catch (_) {
+            // Try the other TMDB type before falling back to the subscription name.
+          }
+        }
+      };
+      el.querySelectorAll('.rules-number [data-step]').forEach(button => {
+        button.addEventListener('click', () => {
+          const input = button.parentElement?.querySelector('input');
+          if (!input) return;
+          const step = Number(button.dataset.step || 0);
+          const min = input.min === '' ? -Infinity : Number(input.min);
+          const max = input.max === '' ? Infinity : Number(input.max);
+          const next = Math.max(min, Math.min(max, Number(input.value || 0) + step));
+          input.value = String(next);
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+      });
+
+      const autoRulesTMDB = async () => {
+        const query = String(initialContext.name || initialContext.url || '').trim();
+        if (!query) {
+          alert('订阅名称为空，无法自动搜索 TMDB。');
+          return;
+        }
+        const button = el.querySelector('#rules-tmdb-auto');
+        button.disabled = true;
+        try {
+          const data = await api('/api/tmdb/search?q=' + encodeURIComponent(query) + '&type=' + encodeURIComponent(rulesTmdbType?.value || 'tv'));
+          const first = (data.results || [])[0];
+          if (!first) {
+            alert('没有找到 TMDB 结果，请手动填写 ID。');
+            return;
+          }
+          rulesTmdbInput.value = String(first.id || '');
+          updateRulesTMDBLink();
+          scheduleResults();
+        } catch (err) {
+          alert('获取 TMDB 失败：' + err.message);
+        } finally {
+          button.disabled = false;
+        }
+      };
+      [rulesTmdbInput, rulesSeasonInput, rulesOffsetInput, rulesTotalInput, rulesTmdbType].forEach(input => {
+        input?.addEventListener('input', () => scheduleResults());
+        input?.addEventListener('change', () => scheduleResults());
+      });
+      el.querySelector('#rules-tmdb-auto')?.addEventListener('click', autoRulesTMDB);
+      el.querySelector('#rules-tmdb-search')?.addEventListener('click', () => {
+        openTMDBSearch({
+          query: String(initialContext.name || '').split(' · ')[0],
+          type: rulesTmdbType?.value || 'tv',
+          onSelect: item => {
+            rulesTmdbInput.value = String(item.id || '');
+            rulesTmdbType.value = item.first_air_date !== undefined ? 'tv' : 'movie';
+            updateRulesTMDBLink(item.name || item.title || '');
+            scheduleResults();
+          },
+        });
+      });
+      updateRulesTMDBLink();
+      rulesTmdbType?.addEventListener('change', () => updateRulesTMDBLink());
       const templatesBox = el.querySelector('#rules-templates');
       const activeSummary = el.querySelector('#rules-active-summary');
       const usableTemplates = templateSubgroup
@@ -2635,9 +2879,33 @@ async function openRulesModal(onApply, getPreviewContext = null) {
         if (targetBox) {
           targetBox.querySelectorAll('[data-quick-target]').forEach(button => button.classList.toggle('active', button.dataset.quickTarget === quickTarget));
         }
+        const importGlobal = el.querySelector('#rules-import-global-exclude');
+        if (importGlobal) importGlobal.hidden = quickTarget !== 'exclude';
       };
+      const importGlobalButton = el.querySelector('#rules-import-global-exclude');
+      if (importGlobalButton) {
+        importGlobalButton.hidden = quickTarget !== 'exclude';
+        importGlobalButton.addEventListener('click', () => {
+          const globals = Array.isArray((state.config || {}).offline?.global_exclude) ? state.config.offline.global_exclude : [];
+          if (!globals.length) { toast('没有配置全局排除规则', 'error'); return; }
+          const current = bubbleRules('exclude');
+          const next = [...new Set([...current, ...globals])];
+          const added = next.length - current.length;
+          setBubbleRules('exclude', next);
+          autoApplied = true;
+          activeTemplate = '';
+          for (const key of Object.keys(selected)) selected[key] = '';
+          groups.clear();
+          renderTemplates();
+          renderBubbles();
+          draw();
+          scheduleResults();
+          toast(added > 0 ? `已导入 ${added} 条全局排除规则` : '全局排除规则已全部存在', 'success');
+        });
+      }
       targetBox?.querySelectorAll('[data-quick-target]').forEach(button => button.addEventListener('click', () => {
         quickTarget = button.dataset.quickTarget;
+        if (importGlobalButton) importGlobalButton.hidden = quickTarget !== 'exclude';
         renderQuick();
       }));
       renderQuick();
@@ -2661,9 +2929,10 @@ async function openRulesModal(onApply, getPreviewContext = null) {
             name: context.name || '', url: context.url || '', source: context.source || '',
             subgroup: context.subgroup_name || '',
             filter: effectiveFilter, exclude: effectiveExclude,
-            rename_season: String(context.rename_season || 0),
-            rename_offset: String(context.rename_offset || 0),
-            tmdb_id: context.tmdb_id || '', tmdb_type: context.tmdb_type || 'tv',
+            rename_season: String(Number(rulesSeasonInput?.value || 0)),
+            rename_offset: String(Number(rulesOffsetInput?.value || 0)),
+            tmdb_id: rulesTmdbInput?.value.trim() || '',
+            tmdb_type: rulesTmdbType?.value || 'tv',
           });
           const data = await api(`/api/rename/preview?${params}`);
           if (token !== resultToken) return;
@@ -2826,8 +3095,15 @@ async function openRulesModal(onApply, getPreviewContext = null) {
         const baseExclude = (el.querySelector('#rules-base-exclude')?.value || '').trim();
         const finalFilter = [baseFilter, filter].filter(value => value && value.trim()).join('\n');
         const finalExclude = [baseExclude, exclude].filter(value => value && value.trim()).join('\n');
+        const meta = {
+          tmdb_id: rulesTmdbInput?.value.trim() || '',
+          tmdb_type: rulesTmdbType?.value || 'tv',
+          rename_season: Number(rulesSeasonInput?.value || 0),
+          rename_offset: Number(rulesOffsetInput?.value || 0),
+          total_episodes: Number(rulesTotalInput?.value || 0),
+        };
         close();
-        onApply(finalFilter, finalExclude);
+        onApply(finalFilter, finalExclude, meta);
         toast('已应用规则，保存订阅后生效', 'success');
       });
       draw();
@@ -2908,6 +3184,9 @@ function openFeedModal(index, prefill = null) {
     expiration: 0,
     tmdb_id: prefill?.tmdb_id || '',
     tmdb_type: prefill?.tmdb_type || 'tv',
+    rename_season: prefill?.rename_season || 0,
+    rename_offset: prefill?.rename_offset || 0,
+    total_episodes: prefill?.total_episodes || 0,
     auto_backup_idle: !!((state.config.lab || {}).auto_backup_idle),
     auto_backup_failures: !!((state.config.lab || {}).auto_backup_subgroup),
   };
@@ -2928,7 +3207,7 @@ function openFeedModal(index, prefill = null) {
     cid: feed.cid || '',
     savepath: feed.savepath || '',
   };
-  const labMultiSubgroup = !!(state.config.lab && state.config.lab.multi_subgroup);
+  const labMultiSubgroup = true;
 
   const tabs = Object.entries(SOURCES).map(([key, info]) => `<button type="button" class="source-tab ${initialSource === key ? 'active' : ''}" data-source="${key}">${info.label}</button>`).join('');
 
@@ -2958,7 +3237,8 @@ function openFeedModal(index, prefill = null) {
               <label class="field span-2"><span>标题 *</span><input class="input" id="feed-name" value="${esc(feed.name)}" placeholder="例如：药屋少女的呢喃"></label>
               <label class="field span-2 feed-tmdb-line"><span>TMDB ID</span>
                 <div class="feed-tmdb-row">
-                  <input class="input mono" id="feed-tmdb-id" value="${esc(feed.tmdb_id || '')}" placeholder="输入 ID">
+                  <a class="rules-tmdb-link feed-tmdb-link" id="feed-tmdb-link" href="https://www.themoviedb.org/tv/${esc(feed.tmdb_id || '')}" target="_blank" rel="noopener noreferrer">未关联 TMDB</a>
+                  <input type="hidden" id="feed-tmdb-id" value="${esc(feed.tmdb_id || '')}">
                   <button class="btn btn-sm btn-icon-only" type="button" id="feed-tmdb-auto" title="自动匹配 TMDB ID" aria-label="自动匹配 TMDB ID">${icon('refresh')}</button>
                   <button class="btn btn-sm btn-icon-only" type="button" id="feed-tmdb-search" title="搜索 TMDB" aria-label="搜索 TMDB">${icon('search')}</button>
                   <select class="select select-compact" id="feed-tmdb-type"><option value="tv" ${(feed.tmdb_type || 'tv') === 'tv' ? 'selected' : ''}>TV</option><option value="movie" ${feed.tmdb_type === 'movie' ? 'selected' : ''}>Movie</option></select>
@@ -2979,11 +3259,11 @@ function openFeedModal(index, prefill = null) {
             <div class="feed-form-section-head">季数与集数</div>
             <div class="form-grid feed-season-grid">
               <label class="field"><span>季数</span>
-                <div class="field-row"><input class="input input-compact" id="feed-rename-season" type="number" min="0" max="1000" placeholder="季数" value="${Number(feed.rename_season || 0)}"><button class="btn btn-sm btn-icon-only" type="button" id="feed-season-suggest" title="自动识别季数">${icon('refresh')}</button></div>
+                <div class="feed-number-row"><button class="btn btn-sm feed-step" type="button" data-step="-1" data-target="feed-rename-season" aria-label="减少季数">−</button><input class="input input-compact" id="feed-rename-season" type="number" min="0" max="1000" placeholder="季数" value="${Number(feed.rename_season || 0)}"><button class="btn btn-sm feed-step" type="button" data-step="1" data-target="feed-rename-season" aria-label="增加季数">+</button><button class="btn btn-sm btn-icon-only" type="button" id="feed-season-suggest" title="自动识别季数">${icon('refresh')}</button></div>
                 <span class="hint">用于重命名，如 S01</span>
               </label>
-              <label class="field"><span>集数偏移</span><input class="input input-compact" id="feed-rename-offset" type="number" min="-1000" max="1000" value="${Number(feed.rename_offset || 0)}"><span class="hint">RSS 集数与实际相差几集</span></label>
-              <label class="field"><span>总集数</span><div class="field-row"><input class="input input-compact" id="feed-total-episodes" type="number" min="0" max="10000" placeholder="总集数" value="${Number(feed.total_episodes || 0)}"><button class="btn btn-sm btn-icon-only" type="button" id="feed-total-fetch" title="从 TMDB 自动获取总集数">${icon('refresh')}</button></div><span class="hint">0 表示未设置；已关联 TMDB 时可自动获取</span></label>
+              <label class="field"><span>集数偏移</span><div class="feed-number-row"><button class="btn btn-sm feed-step" type="button" data-step="-1" data-target="feed-rename-offset" aria-label="减少集数偏移">−</button><input class="input input-compact" id="feed-rename-offset" type="number" min="-1000" max="1000" value="${Number(feed.rename_offset || 0)}"><button class="btn btn-sm feed-step" type="button" data-step="1" data-target="feed-rename-offset" aria-label="增加集数偏移">+</button></div><span class="hint">RSS 集数与实际相差几集</span></label>
+              <label class="field"><span>总集数</span><div class="feed-number-row"><button class="btn btn-sm feed-step" type="button" data-step="-1" data-target="feed-total-episodes" aria-label="减少总集数">−</button><input class="input input-compact" id="feed-total-episodes" type="number" min="0" max="10000" placeholder="总集数" value="${Number(feed.total_episodes || 0)}"><button class="btn btn-sm feed-step" type="button" data-step="1" data-target="feed-total-episodes" aria-label="增加总集数">+</button><button class="btn btn-sm btn-icon-only" type="button" id="feed-total-fetch" title="从 TMDB 自动获取总集数">${icon('refresh')}</button></div><span class="hint">0 表示未设置；已关联 TMDB 时可自动获取</span></label>
               <label class="field"><span>播出季度</span><div class="feed-quarter-editor"><input class="input input-compact" id="feed-quarter-year" type="number" min="2000" max="2100" placeholder="年份" value="${quarterOf(feed) ? quarterOf(feed).slice(0,4) : new Date().getFullYear()}"><select class="select" id="feed-quarter-month">${["01","04","07","10"].map(m => `<option value="${m}" ${((quarterOf(feed) ? quarterOf(feed).slice(5) : String(Math.floor(new Date().getMonth()/3) === 0 ? "01" : Math.floor(new Date().getMonth()/3) === 1 ? "04" : Math.floor(new Date().getMonth()/3) === 2 ? "07" : "10")) === m) ? "selected" : ""}>${m}</option>`).join("")}</select></div><span class="hint">仅用于显示和筛选，不参与重命名</span></label>
             </div>
           </div>
@@ -3003,7 +3283,7 @@ function openFeedModal(index, prefill = null) {
         <section class="feed-tab-panel" data-feed-panel="backup">
           <div class="feed-subgroups-head">
             <span class="rss-role-badge backup">备用 RSS</span>
-            <span class="hint">与主 RSS 共用番剧标题，只区分字幕组名称、地址和规则；留空规则表示不做过滤。</span>
+            <span class="hint">与主 RSS 共用番剧标题，只区分字幕组名称、地址和规则；留空规则表示不做过滤；下载按列表从上到下优先，前一个已覆盖的集数不会再提交给后一个。</span>
             ${labMultiSubgroup ? `<button class="btn btn-sm" type="button" id="feed-add-subgroup">${icon('plus')}添加备用 RSS</button>` : `<span class="badge">实验室未启用</span>`}
           </div>
           ${labMultiSubgroup ? `<div class="feed-subgroups-table">
@@ -3045,17 +3325,16 @@ function openFeedModal(index, prefill = null) {
               <label class="field span-2"><span>自动备用 RSS 使用 TMDB 集数偏移</span><span class="check" style="height:32px"><span class="switch"><input type="checkbox" id="feed-auto-offset" ${feed.auto_offset ? 'checked' : ''}><span></span></span><span>TMDB 自动校正</span><button class="help-dot" type="button" id="feed-auto-offset-help" title="查看说明">?</button></span></label>
             </div>
           </div>
-          <div class="feed-form-section">
-            <div class="feed-form-section-head">规则与匹配</div>
-            <div class="feed-rule-summary" id="feed-rule-summary"></div>
+          <div class="feed-form-section feed-run-section">
             <div class="feed-action-row">
               <button class="btn btn-sm" type="button" id="feed-rules">${icon('filter')}配置规则与匹配</button>
               <button class="btn btn-sm" type="button" id="feed-item-preview">${icon('eye')}预览条目</button>
               <button class="btn btn-sm" type="button" id="feed-preview">${icon('zap')}测试订阅</button>
+              <button class="btn btn-primary btn-sm" type="button" id="feed-run-now">${icon('play')}运行订阅</button>
             </div>
-            <p class="feed-action-hint">配置规则与匹配：选择字幕组模板，或手动编辑匹配/排除规则并实时预览；预览条目：合并主 RSS 与全部备用 RSS 按集数排序；测试订阅：抓取并应用规则显示匹配结果。</p>
             <div id="feed-preview-box"></div>
           </div>
+
         </section>
       </form>`,
     footer: `<button class="btn" data-action="modal-close">取消</button><span class="spacer"></span><button class="btn btn-primary" id="feed-save">${icon('save')}${editing ? '保存修改' : '添加订阅'}</button>`,
@@ -3123,10 +3402,10 @@ function openFeedModal(index, prefill = null) {
                 <label>偏移 <input class="feed-subgroup-num" data-sg="offset" type="number" min="-1000" max="1000" value="${Number(group.offset || 0)}"></label>
               </div>
               <div class="feed-subgroup-actions">
+                <button class="btn btn-sm btn-ghost ${group.filter || group.exclude ? 'has-rules' : ''}" type="button" data-subgroup-rules title="${group.filter || group.exclude ? '已设置独立规则' : '未设置规则，不过滤'}">配置规则与匹配</button>
                 <button class="btn btn-sm btn-ghost" type="button" data-set-main title="设为第一个 RSS（主 RSS）">设主</button>
                 <button class="btn btn-sm btn-ghost btn-icon-only" type="button" data-subgroup-up title="上移" ${index === 0 ? 'disabled' : ''}>↑</button>
                 <button class="btn btn-sm btn-ghost btn-icon-only" type="button" data-subgroup-down title="下移" ${index === total - 1 ? 'disabled' : ''}>↓</button>
-                <button class="btn btn-sm btn-ghost ${group.filter || group.exclude ? 'has-rules' : ''}" type="button" data-subgroup-rules title="${group.filter || group.exclude ? '已设置独立规则' : '未设置规则，不过滤'}">规则</button>
               </div>
             </div>
             <input type="hidden" data-sg="filter" value="${esc(group.filter || '')}">
@@ -3211,9 +3490,13 @@ function openFeedModal(index, prefill = null) {
                 rename_season: group.season || feed.rename_season || 0,
                 rename_offset: group.offset || feed.rename_offset || 0,
               };
-              openRulesModal((filter, exclude) => {
+              openRulesModal((filter, exclude, meta) => {
                 local.subgroups[index].filter = filter;
                 local.subgroups[index].exclude = exclude;
+                if (meta) {
+                  local.subgroups[index].season = Number(meta.rename_season || 0);
+                  local.subgroups[index].offset = Number(meta.rename_offset || 0);
+                }
                 renderSubgroups();
               }, () => context);
             });
@@ -3255,9 +3538,13 @@ function openFeedModal(index, prefill = null) {
               exclude: '',
             };
             // Only attach the backup RSS after the rules page is confirmed.
-            openRulesModal((filter, exclude) => {
+            openRulesModal((filter, exclude, meta) => {
               group.filter = filter;
               group.exclude = exclude;
+              if (meta) {
+                group.season = Number(meta.rename_season || 0);
+                group.offset = Number(meta.rename_offset || 0);
+              }
               local.subgroups.push(group);
               renderSubgroups();
             }, () => ({
@@ -3406,10 +3693,18 @@ function openFeedModal(index, prefill = null) {
       urlInput.addEventListener('input', () => { local.urlTouched = true; syncBgmFromURL(); });
       bgmInput?.addEventListener('input', () => { local.bgmAuto = false; });
 
-      $('#feed-rules', el).addEventListener('click', () => {
-        openRulesModal((filter, exclude) => {
+      $('#feed-rules', el)?.addEventListener('click', () => {
+        openRulesModal((filter, exclude, meta) => {
           local.filter = filter;
           local.exclude = exclude;
+          if (meta) {
+            const set = (selector, value) => { const input = $(selector, el); if (input) input.value = value; };
+            set('#feed-tmdb-id', meta.tmdb_id || '');
+            set('#feed-tmdb-type', meta.tmdb_type || 'tv');
+            set('#feed-rename-season', Number(meta.rename_season || 0));
+            set('#feed-rename-offset', Number(meta.rename_offset || 0));
+            set('#feed-total-episodes', Number(meta.total_episodes || 0));
+          }
           updateRuleSummary();
           markDirty();
         }, () => readFeedForm(el, local));
@@ -3449,7 +3744,7 @@ function openFeedModal(index, prefill = null) {
         body: `<div class="notice">${icon('info')}<span>若番剧存在分季放送，例如 BGM 第一季 1-13、第二季 14-26，而 TMDB 统一为第一季 1-26，开启该功能后，系统会用 TMDB 分集和发布日期计算备用 RSS 的季数与偏移，提高准确度。</span></div><div class="hint" style="margin-top:10px">需要填写 TMDB ID 和 TMDB API Key；匹配样本不足时会保留 Offset 0。</div>`,
         footer: '<button class="btn btn-primary" data-action="modal-close">知道了</button>',
       }));
-      $('#feed-item-preview', el).addEventListener('click', () => openItemPreview(readFeedForm(el, local)));
+      $('#feed-item-preview', el)?.addEventListener('click', () => openItemPreview(readFeedForm(el, local)));
       const suggestSeason = async () => {
         const seasonInput = $('#feed-rename-season', el);
         if (!seasonInput) return;
@@ -3562,6 +3857,56 @@ function openFeedModal(index, prefill = null) {
           }
         } catch { /* ignore */ }
       };
+      const feedTMDbLink = $('#feed-tmdb-link', el);
+      let feedTMDbToken = 0;
+      const updateFeedTMDBLink = async (knownTitle = '') => {
+        if (!feedTMDbLink) return;
+        const idInput = $('#feed-tmdb-id', el);
+        const typeInput = $('#feed-tmdb-type', el);
+        const id = String(idInput?.value || '').trim();
+        const type = typeInput?.value || 'tv';
+        if (!id) {
+          feedTMDbLink.removeAttribute('href');
+          feedTMDbLink.textContent = '未关联 TMDB';
+          return;
+        }
+        const fallbackTitle = String($('#feed-name', el)?.value || ('ID ' + id)).trim();
+        const setLink = (resolvedType, title) => {
+          feedTMDbLink.href = 'https://www.themoviedb.org/' + resolvedType + '/' + encodeURIComponent(id);
+          feedTMDbLink.textContent = (title || fallbackTitle) + ' {tmdbib=' + id + '}';
+        };
+        setLink(type, knownTitle);
+        if (knownTitle) return;
+        const token = ++feedTMDbToken;
+        const types = type === 'movie' ? ['movie', 'tv'] : ['tv', 'movie'];
+        for (const candidateType of types) {
+          try {
+            const data = await api('/api/tmdb/detail?id=' + encodeURIComponent(id) + '&type=' + encodeURIComponent(candidateType));
+            if (token !== feedTMDbToken) return;
+            const title = String(data.name || data.title || '').trim();
+            if (!title) continue;
+            if (typeInput && candidateType !== type) typeInput.value = candidateType;
+            setLink(candidateType, title);
+            loadQuarter(id, candidateType);
+            return;
+          } catch (_) {
+            // Try the other type before falling back to the subscription title.
+          }
+        }
+      };
+      el.querySelectorAll('.feed-step').forEach(button => {
+        button.addEventListener('click', () => {
+          const input = $('#' + button.dataset.target, el);
+          if (!input) return;
+          const step = Number(button.dataset.step || 0);
+          const min = input.min === '' ? -Infinity : Number(input.min);
+          const max = input.max === '' ? Infinity : Number(input.max);
+          input.value = String(Math.max(min, Math.min(max, Number(input.value || 0) + step)));
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          markDirty();
+        });
+      });
+
       const autoMatchTMDB = async (silent = false) => {
         const name = $('#feed-name', el).value.trim();
         if (!name || $('#feed-tmdb-id', el).value.trim()) return;
@@ -3577,6 +3922,8 @@ function openFeedModal(index, prefill = null) {
           if (data.matched && data.item) {
             $('#feed-tmdb-id', el).value = String(data.item.id);
             $('#feed-tmdb-type', el).value = data.item.first_air_date !== undefined ? 'tv' : 'movie';
+            updateFeedTMDBLink(data.item.name || data.item.title || '');
+            $('#feed-tmdb-id', el).dispatchEvent(new Event('change', { bubbles: true }));
             hint.textContent = `自动匹配：${data.item.name || data.item.title} (${data.item.id})`;
             markDirty();
           } else if (!silent) {
@@ -3602,15 +3949,24 @@ function openFeedModal(index, prefill = null) {
           onSelect: item => {
             $('#feed-tmdb-id', el).value = String(item.id);
             $('#feed-tmdb-type', el).value = item.first_air_date !== undefined ? 'tv' : 'movie';
+            updateFeedTMDBLink(item.name || item.title || '');
+            $('#feed-tmdb-id', el).dispatchEvent(new Event('change', { bubbles: true }));
             $('#feed-tmdb-hint', el).textContent = `已关联：${item.name || item.title} (${item.id})`;
             markDirty();
           },
         });
       });
+      updateFeedTMDBLink();
+      $('#feed-tmdb-type', el)?.addEventListener('change', () => updateFeedTMDBLink());
+      $('#feed-run-now', el)?.addEventListener('click', () => {
+        const payload = readFeedForm(el, local);
+        if (!payload.url) { toast('请先填写 RSS 地址', 'error'); return; }
+        runSingleFeed(payload);
+      });
       renderSource();
       if (!editing && !preselected && local.source !== 'other') rebuildUrl();
 
-      $('#feed-preview', el).addEventListener('click', async event => {
+      $('#feed-preview', el)?.addEventListener('click', async event => {
         const button = event.currentTarget;
         const box = $('#feed-preview-box', el);
         const payload = readFeedForm(el, local);
@@ -4068,7 +4424,7 @@ function renderTasksPage() {
 async function loadQBFallbackCard() {
   const box = $('#qb-fallback-card');
   if (!box) return;
-  box.innerHTML = '<div class="section-title"><span class="ico">' + icon('download') + '</span><div><h3>qB 兜底记录</h3><p>115 失败后已提交到 qBittorrent 的任务</p></div></div><div class="section-body"><div class="skeleton-line"></div><div class="skeleton-line short"></div></div>';
+  box.innerHTML = '<div class="section-title"><span class="ico">' + icon('download') + '</span><div><h3>qB 兜底记录</h3><p>115 失败后已提交到 qBittorrent 的任务（功能未验证）</p></div></div><div class="section-body"><div class="skeleton-line"></div><div class="skeleton-line short"></div></div>';
   try {
     const data = await api('/api/qb/fallback?limit=20');
     if (!box.isConnected) return;
@@ -4497,13 +4853,14 @@ function renderSettingsSkeleton() {
   </section>`;
   $('#view').innerHTML = `
     <div class="settings-grid"><div>
-      <div class="subtabs"><button disabled>账号与连接</button><button disabled>下载与通知</button><button disabled>整理与命名</button><button disabled>字幕组与规则</button><button disabled>外观与数据</button><button disabled>系统与关于</button></div>
+      <div class="subtabs"><button disabled class="active">账号与连接</button><button disabled>下载与通知</button><button disabled>整理与命名</button><button disabled>字幕组与规则</button><button disabled>外观与数据</button><button disabled>系统与关于</button></div>
+      <div class="settings-section-intro skeleton-settings-intro"><div class="skeleton-line" style="width:180px;height:16px;margin:0"></div><div class="skeleton-line" style="width:360px;height:12px;margin:8px 0 0"></div></div>
       <div class="settings-loading-panel">
         <div class="settings-stack">
           ${skeletonCard('cloud', '115 账号', '当前登录账号与连接状态', 3)}
-          ${skeletonCard('server', '服务与访问', 'Web UI 监听地址、登录保护与代理', 4)}
           ${skeletonCard('info', 'AI 助手', 'OpenAI / DeepSeek 兼容 API，用于查询和受控操作', 3)}
-          ${skeletonCard('database', '数据库与缓存', 'SQLite 历史库与 115 请求节流参数', 3)}
+          ${skeletonCard('server', '服务与访问', 'Web UI 监听地址、登录保护与代理', 4)}
+          ${skeletonCard('link', '网络代理', 'HTTP / SOCKS5 代理与连通性测试', 3)}
         </div>
       </div>
     </div></div>`;
@@ -4756,7 +5113,23 @@ $('#token-form').addEventListener('submit', async event => {
 boot();
 
 /* ===== 个性化设置：绑定与持久化 ===== */
+function afContrastHex(value) {
+  const v = afNormalizeHex(value);
+  if (!v) return '#111827';
+  const r = parseInt(v.slice(1, 3), 16), g = parseInt(v.slice(3, 5), 16), b = parseInt(v.slice(5, 7), 16);
+  return (0.299 * r + 0.587 * g + 0.114 * b) > 170 ? '#111827' : '#ffffff';
+}
+
+function afNormalizeHex(value) {
+  let v = String(value || '').trim();
+  if (!v) return '';
+  if (v[0] !== '#') v = '#' + v;
+  if (/^#[0-9a-fA-F]{3}$/.test(v)) v = '#' + v[1] + v[1] + v[2] + v[2] + v[3] + v[3];
+  return /^#[0-9a-fA-F]{6}$/.test(v) ? v.toLowerCase() : '';
+}
+
 function initPersonalization() {
+  const bgPageToken = (window.AniFeedTheme && window.AniFeedTheme.pageToken) || Date.now();
   const T = window.AniFeedTheme;
   if (!T) return;
   const $id = id => document.getElementById(id);
@@ -4772,12 +5145,13 @@ function initPersonalization() {
     try {
       T.save(t);
       hint('个性化设置已保存');
+      return true;
     } catch (e) {
       hint('保存失败：' + (e && e.message ? e.message : '浏览器拒绝写入'), true);
+      return false;
     }
   };
-  const saveButton = $id('af-save');
-  if (saveButton) saveButton.onclick = saveAll;
+  window.savePersonalization = saveAll;
 
   const save = patch => {
     try {
@@ -4795,20 +5169,35 @@ function initPersonalization() {
 
     const navBox = $id('af-nav');
     if (navBox) {
+      const navPreset = T.NAV_PRESETS[t.nav];
+      const navColor = navPreset ? navPreset.light : (afNormalizeHex(t.nav) || '#ffffff');
       navBox.innerHTML = Object.entries(T.NAV_PRESETS).map(([key, v]) =>
-        `<button type="button" class="af-swatch af-swatch-nav ${t.nav === key ? 'is-active' : ''}" data-nav="${key}" title="${v.label}" style="background:${v.light}"></button>`).join('');
+        `<button type="button" class="af-swatch af-swatch-nav ${t.nav === key ? 'is-active' : ''}" data-nav="${key}" title="${v.label}" style="background:${v.light}"></button>`).join('')
+        + `<input type="color" class="af-swatch-custom" id="af-nav-custom" value="${navColor}" title="自定义导航色">`
+        + `<input type="text" class="input af-color-hex" id="af-nav-hex" value="${navColor}" placeholder="#FFFFFF" maxlength="7" title="自定义色号" style="background:${navColor};color:${afContrastHex(navColor)}">`;
       navBox.onclick = ev => {
         const b = ev.target.closest('[data-nav]');
         if (!b) return;
         save({ nav: b.dataset.nav });
       };
+      const navCustom = $id('af-nav-custom');
+      const navHex = $id('af-nav-hex');
+      if (navCustom) navCustom.oninput = () => {
+        if (navHex) { navHex.value = navCustom.value; navHex.style.background = navCustom.value; navHex.style.color = afContrastHex(navCustom.value); }
+        save({ nav: navCustom.value });
+      };
+      if (navHex) {
+        navHex.oninput = () => { const v = afNormalizeHex(navHex.value); if (v) { navHex.style.background = v; navHex.style.color = afContrastHex(v); save({ nav: v }); } };
+        navHex.onchange = () => { const v = afNormalizeHex(navHex.value); if (v) { navHex.value = v; navHex.style.background = v; navHex.style.color = afContrastHex(v); save({ nav: v }); } else { navHex.value = navColor; navHex.style.background = navColor; navHex.style.color = afContrastHex(navColor); } };
+      }
     }
 
     const accBox = $id('af-accent');
     if (accBox) {
       accBox.innerHTML = ACCENTS.map(([c, name]) =>
         `<button type="button" class="af-swatch ${t.accent.toLowerCase() === c ? 'is-active' : ''}" data-accent="${c}" title="${name}" style="background:${c}"></button>`).join('')
-        + `<input type="color" class="af-swatch-custom" id="af-accent-custom" value="${t.accent}" title="自定义颜色">`;
+        + `<input type="color" class="af-swatch-custom" id="af-accent-custom" value="${t.accent}" title="自定义颜色">`
+        + `<input type="text" class="input af-color-hex" id="af-accent-hex" value="${t.accent}" placeholder="#FFFFFF" maxlength="7" title="自定义色号" style="background:${t.accent};color:${afContrastHex(t.accent)}">`;
       accBox.onclick = ev => {
         const b = ev.target.closest('[data-accent]');
         if (!b) return;
@@ -4816,6 +5205,15 @@ function initPersonalization() {
       };
       const custom = $id('af-accent-custom');
       if (custom) custom.oninput = () => save({ accent: custom.value });
+      const accentHex = $id('af-accent-hex');
+      if (custom && accentHex) custom.oninput = () => {
+        accentHex.value = custom.value; accentHex.style.background = custom.value; accentHex.style.color = afContrastHex(custom.value);
+        save({ accent: custom.value });
+      };
+      if (accentHex) {
+        accentHex.oninput = () => { const v = afNormalizeHex(accentHex.value); if (v) { accentHex.style.background = v; accentHex.style.color = afContrastHex(v); save({ accent: v }); } };
+        accentHex.onchange = () => { const v = afNormalizeHex(accentHex.value); if (v) { accentHex.value = v; accentHex.style.background = v; accentHex.style.color = afContrastHex(v); save({ accent: v }); } else { accentHex.value = t.accent; accentHex.style.background = t.accent; accentHex.style.color = afContrastHex(t.accent); } };
+      }
     }
 
     const modeBox = $id('af-mode');
@@ -4865,49 +5263,169 @@ function initPersonalization() {
       alpha.oninput = () => { $id('af-alpha-val').textContent = alpha.value + '%'; save({ alpha: Number(alpha.value) / 100 }); };
     }
 
-    const prev = $id('af-bg-preview');
-    if (prev) {
-      if (t.bgImage) {
-        prev.style.backgroundImage = `url("${t.bgImage}")`;
-        prev.classList.add('has-image');
-        prev.textContent = '';
-      } else {
-        prev.style.backgroundImage = '';
-        prev.classList.remove('has-image');
-        prev.textContent = '未设置背景';
-      }
-    }
     const url = $id('af-bg-url');
     if (url && !String(t.bgImage).startsWith('data:')) url.value = t.bgImage || '';
     if (serverTheme) drawServer();
+    refreshBgPreview();
   }
 
+  const refreshBgPreview = () => {
+    const img = $id('af-bg-preview');
+    const label = $id('af-bg-preview-url');
+    const status = $id('af-bg-preview-status');
+    const input = $id('af-bg-url');
+    if (!img) return;
+    const apiCard = img.closest('[data-bg-api-card]');
+    const setStatus = (text) => {
+      if (!status) return;
+      status.textContent = text || '';
+      status.classList.toggle('show', !!text);
+    };
+    const clearTimer = () => { if (img._afLoadTimer) { clearTimeout(img._afLoadTimer); img._afLoadTimer = 0; } };
+    clearTimer();
+    let url = '';
+    const settings = serverTheme && serverTheme[bgDevice];
+    if (settings && settings.mode === 'url' && settings.url) url = settings.url;
+    else if (input && input.value.trim) url = input.value.trim();
+    if (!url && settings && settings.mode === 'single') {
+      const images = serverImages();
+      const selected = images.find(item => item.name === settings.selected) || images[0];
+      if (selected) url = selected.url;
+    }
+    delete img.dataset.proxyTried;
+    if (!url) { img.removeAttribute('src'); apiCard?.classList.remove('has-image'); setStatus('点击图片输入 API 地址'); return; }
+    if (label) label.textContent = url;
+    const actualDevice = (window.matchMedia && window.matchMedia('(max-width: 860px)').matches) ? 'mobile' : 'desktop';
+    const needProxy = (location.protocol === 'https:' && /^http:\/\//i.test(url)) || actualDevice !== bgDevice;
+    const displayURL = needProxy ? '/api/theme/proxy?url=' + encodeURIComponent(url) + '&device=' + encodeURIComponent(bgDevice) : url;
+    apiCard?.classList.remove('has-image');
+    setStatus('加载中');
+    img.onload = () => { clearTimer(); setStatus(''); apiCard?.classList.add('has-image'); };
+    img.onerror = () => {
+      if (!img.dataset.proxyTried) {
+        img.dataset.proxyTried = '1';
+        setStatus('加载中');
+        img.src = '/api/theme/proxy?url=' + encodeURIComponent(url) + '&device=' + encodeURIComponent(bgDevice) + '&_t=' + bgPageToken;
+        return;
+      }
+      clearTimer();
+      apiCard?.classList.remove('has-image');
+      setStatus('加载失败');
+    };
+    img._afLoadTimer = setTimeout(() => {
+      if (!img.complete || !img.naturalWidth) { apiCard?.classList.remove('has-image'); setStatus('加载超时'); }
+    }, 45000);
+    img.src = displayURL + (displayURL.indexOf('?') >= 0 ? '&' : '?') + '_t=' + bgPageToken;
+  };
+  const copyApiLink = async (url) => {
+    const done = () => toast('已复制 API 链接', 'success');
+    try {
+      await navigator.clipboard.writeText(url);
+      done();
+    } catch (_) {
+      try {
+        const area = document.createElement('textarea');
+        area.value = url;
+        area.style.position = 'fixed';
+        area.style.opacity = '0';
+        document.body.appendChild(area);
+        area.select();
+        document.execCommand('copy');
+        area.remove();
+      } catch (_) {}
+      done();
+    }
+  };
+  const retainCurrentImage = async (button, apiURL) => {
+    const img = $id('af-bg-preview');
+    if (!img || !apiURL) { toast('请先加载 API 图片', 'error'); return; }
+    setLoading(button, true, '留存中');
+    try {
+      if (!img.complete || !img.naturalWidth) {
+        await new Promise(resolve => {
+          let settled = false;
+          const done = () => { if (!settled) { settled = true; resolve(); } };
+          img.addEventListener('load', done, { once: true });
+          img.addEventListener('error', done, { once: true });
+          setTimeout(done, 45000);
+        });
+      }
+      if (!img.naturalWidth) throw new Error('图片尚未加载完成');
+      const canvas = document.createElement('canvas');
+      const scale = Math.min(1, 2048 / Math.max(img.naturalWidth, img.naturalHeight));
+      canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+      canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+      const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.92));
+      if (!blob) throw new Error('无法读取当前图片');
+      const form = new FormData();
+      form.append('file', blob, 'random-current.jpg');
+      const headers = state.token ? { 'X-Access-Token': state.token } : {};
+      const res = await fetch('/api/theme/upload?device=' + encodeURIComponent(bgDevice) + '&select=1', { method: 'POST', body: form, headers });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || '留存失败');
+      serverTheme = data.theme;
+      applyServer();
+      drawServer();
+      hint('已切换到最近留存图');
+      toast('已切换到最近留存图', 'success');
+    } catch (e) {
+      try {
+        const res = await api('/api/theme/save-url', { method: 'POST', body: { url: apiURL, device: bgDevice, select: true } });
+        serverTheme = res.theme || await api('/api/theme');
+        applyServer(); drawServer();
+        hint('已切换到最近留存图');
+        toast('已切换到最近留存图', 'success');
+      } catch (fallbackError) {
+        toast('留存失败：' + (fallbackError.message || e.message || '未知错误'), 'error', 5200);
+      }
+    } finally {
+      setLoading(button, false);
+    }
+  };
   const applyUrl = async () => {
     const url = $id('af-bg-url');
     if (!url) return;
     const value = url.value.trim();
-    if (!value) { hint('地址是空的：填写图片/API 地址再点应用；要清空背景请点「清除」', true); return; }
+    if (!value) {
+      try {
+        if (serverTheme) {
+          serverTheme[bgDevice] = { mode: 'none', selected: '', url: '' };
+          await saveServer();
+        }
+        save({ bgImage: '' });
+        refreshBgPreview();
+        hint('已清空 API 图片，切换为背景色');
+      } catch (e) { hint('清空失败：' + (e.message || '未知错误'), true); }
+      return;
+    }
     if (!/^https?:\/\//i.test(value) && !value.startsWith('data:')) {
       hint('请填写 http(s) 图片地址，或使用「上传」', true);
       return;
     }
     const btn = $id('af-bg-apply');
     const label = btn ? btn.textContent : '';
-    if (btn) { btn.disabled = true; btn.textContent = '加载中…'; }
-    hint('正在检查图片…');
+    if (btn) { btn.disabled = true; btn.textContent = '应用中…'; }
     try {
-      const src = T.resolveSource ? await T.resolveSource(value) : value;
-      if (save({ bgImage: src })) {
-        hint(src === value ? '背景已应用' : '接口返回的是图片地址，已自动解析并应用');
+      // 图片/API 由浏览器直接加载，立即写入地址，避免大图 API 阻塞应用按钮。
+      if (serverTheme) {
+        serverTheme[bgDevice] = { mode: 'url', selected: '', url: value };
+        await saveServer();
+      }
+      if (save({ bgImage: value })) {
+        hint('图片地址已应用，正在加载图片（随机图片 API 可能较慢）…');
+        refreshBgPreview();
       }
     } catch (e) {
-      hint('图片无法加载：' + (e && e.message ? e.message : '地址不可用') + '（已保留原背景）', true);
+      hint('背景应用失败：' + (e && e.message ? e.message : '地址不可用') + '（已保留原背景）', true);
     } finally {
       if (btn) { btn.disabled = false; btn.textContent = label; }
     }
   };
+  const bgPreset = $id('af-bg-preset');
   const bgApply = $id('af-bg-apply');
   if (bgApply) bgApply.onclick = applyUrl;
+  if (bgPreset) bgPreset.onchange = () => { if (bgPreset.value) { const input = $id('af-bg-url'); if (input) input.value = bgPreset.value; applyUrl(); } };
   const bgUrl = $id('af-bg-url');
   if (bgUrl) bgUrl.addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); applyUrl(); } });
   const bgClear = $id('af-bg-clear');
@@ -4923,8 +5441,7 @@ function initPersonalization() {
   };
   const bgUpload = $id('af-bg-upload');
   const bgFile = $id('af-bg-file');
-  if (bgUpload && bgFile) {
-    bgUpload.onclick = () => bgFile.click();
+  if (bgFile) {
     bgFile.onchange = async () => {
       const files = Array.from(bgFile.files || []);
       if (!files.length) return;
@@ -4934,7 +5451,8 @@ function initPersonalization() {
           if (file.size > 10 * 1024 * 1024) throw new Error(file.name + ' 超过 10MB');
           const form = new FormData();
           form.append('file', file);
-          const res = await fetch('/api/theme/upload?device=' + encodeURIComponent(bgDevice), { method: 'POST', body: form, headers: { accept: 'application/json' } });
+          const headers = state.token ? { 'X-Access-Token': state.token } : {};
+          const res = await fetch('/api/theme/upload?device=' + encodeURIComponent(bgDevice) + '&select=1', { method: 'POST', body: form, headers });
           const data = await res.json().catch(() => ({}));
           if (!res.ok) throw new Error(data.error || '上传失败');
           serverTheme = data.theme;
@@ -4959,12 +5477,12 @@ function initPersonalization() {
   const applyServer = () => {
     if (!serverTheme) return;
     window.AniFeedTheme.setServerTheme(serverTheme);
-    const picked = pickServerImage();
-    const prev = $id('af-bg-preview');
-    if (prev) {
-      if (picked) { prev.style.backgroundImage = `url("${picked.url}")`; prev.classList.add('has-image'); prev.textContent = ''; }
-      else { prev.style.backgroundImage = ''; prev.classList.remove('has-image'); prev.textContent = '未设置背景'; }
-    }
+  };
+  let bgUploadAt = 0;
+  const openBgUpload = () => {
+    if (Date.now() - bgUploadAt < 350) return;
+    bgUploadAt = Date.now();
+    $id('af-bg-file')?.click();
   };
   const saveServer = async () => {
     if (!serverTheme) return;
@@ -4984,34 +5502,102 @@ function initPersonalization() {
     if (!serverTheme) return;
     const images = serverImages();
     const cfg = serverDevice();
-    const mode = $id('af-bg-mode');
-    if (mode) { mode.value = cfg.mode || 'single'; mode.onchange = async () => { serverTheme[bgDevice] = { mode: mode.value, selected: cfg.selected || '' }; await saveServer(); }; }
     const count = $id('af-bg-count');
     if (count) count.textContent = `${images.length} 张图片`;
     const gallery = $id('af-bg-gallery');
     if (!gallery) return;
-    if (!images.length) {
-      gallery.innerHTML = '<div class="af-bg-empty">还没有上传背景图片</div>';
-    } else {
-      const selected = cfg.mode === 'single' ? (cfg.selected || images[0].name) : '';
-      gallery.innerHTML = images.map(img => `<div class="af-bg-item ${img.name === selected ? 'active' : ''}"><img src="${img.url}" alt=""><div class="af-bg-item-actions"><button type="button" class="btn btn-sm ${img.name === selected ? 'btn-primary' : ''}" data-bg-pick="${img.name}">${img.name === selected ? '使用中' : '使用'}</button>${img.builtin ? '<span class="af-bg-builtin">内置</span>' : `<button type="button" class="btn btn-sm btn-ghost" data-bg-remove="${img.name}" title="删除">×</button>`}</div></div>`).join('');
-      gallery.onclick = async event => {
-        const pick = event.target.closest('[data-bg-pick]');
-        const del = event.target.closest('[data-bg-remove]');
-        if (pick) {
-          serverTheme[bgDevice] = { mode: 'single', selected: pick.dataset.bgPick };
+    const currentInput = ($id('af-bg-url')?.value || '').trim();
+    const apiURL = cfg.url || currentInput;
+    const apiActive = cfg.mode === 'url';
+    const colorActive = cfg.mode === 'none';
+    const selected = cfg.mode === 'single' ? (cfg.selected || images[0]?.name || '') : '';
+    const apiItem = `<div class="af-bg-item af-bg-api-item ${apiActive ? 'active' : ''}" data-bg-api-card data-bg-device="${bgDevice}">
+      <span class="af-bg-corner-badge">API</span>
+      <div class="af-bg-api-media"><img id="af-bg-preview" alt=""><div class="af-bg-preview-status" id="af-bg-preview-status">加载中</div><div class="af-bg-api-input"><input class="input" id="af-bg-url" value="${esc(apiURL)}" placeholder="https://example.com/bg.jpg 或 API 地址"></div>${apiActive ? '<button type="button" class="af-bg-active-badge" disabled>使用中</button>' : ''}</div>
+      ${apiURL ? '<div class="af-bg-item-actions"><button type="button" class="btn btn-sm" data-bg-save>留存</button></div>' : ''}
+    </div>`;
+    const colorItem = `<div class="af-bg-item af-bg-color-item ${colorActive ? 'active' : ''}" data-bg-color-card data-bg-device="${bgDevice}">
+      <span class="af-bg-corner-badge">背景色</span>
+      <div class="af-bg-color-preview"><span class="af-bg-upload-hint">${colorActive ? '点击上传' : '双击上传'}</span>${colorActive ? '<button type="button" class="af-bg-active-badge" disabled>使用中</button>' : ''}</div>
+    </div>`;
+    const imageItems = images.map(img => `<div class="af-bg-item ${img.name === selected ? 'active' : ''}" data-bg-image="${img.name}"><img src="${img.url}" alt="">${img.builtin ? '<span class="af-bg-corner-badge">内置</span>' : `<button type="button" class="af-bg-remove" data-bg-remove="${img.name}" title="删除">×</button>`}${img.name === selected ? '<button type="button" class="af-bg-active-badge" disabled>使用中</button>' : ''}</div>`).join('');
+    gallery.innerHTML = colorItem + apiItem + imageItems;
+    const apiCard = gallery.querySelector('[data-bg-api-card]');
+    gallery.onclick = async event => {
+      const del = event.target.closest('[data-bg-remove]');
+      const save = event.target.closest('[data-bg-save]');
+      const imageCard = event.target.closest('[data-bg-image]');
+      const colorCard = event.target.closest('[data-bg-color-card]');
+      const apiCard = event.target.closest('[data-bg-api-card]');
+      if (del) {
+        try {
+          serverTheme = await api('/api/theme/image/delete?name=' + encodeURIComponent(del.dataset.bgRemove), { method: 'DELETE' });
+          applyServer(); drawServer(); hint('图片已删除');
+        } catch (e) { hint('删除失败：' + e.message, true); }
+        return;
+      }
+      if (save) {
+        if (!apiURL) { hint('请先输入 API 地址', true); return; }
+        await retainCurrentImage(save, apiURL);
+        return;
+      }
+      if (apiCard && event.target.closest('.af-bg-api-media') && !event.target.closest('input')) {
+        event.preventDefault();
+        if (!apiActive) {
+          if (!apiURL) {
+            apiCard.classList.add('show-input');
+            return;
+          }
+          serverTheme[bgDevice] = { mode: 'url', selected: '', url: apiURL };
           await saveServer();
+          return;
         }
-        if (del) {
-          try {
-            serverTheme = await api('/api/theme/image/delete?name=' + encodeURIComponent(del.dataset.bgRemove), { method: 'DELETE' });
-            applyServer(); drawServer(); hint('图片已删除');
-          } catch (e) { hint('删除失败：' + e.message, true); }
+        if (apiURL) copyApiLink(apiURL);
+        apiCard.classList.toggle('show-input');
+        return;
+      }
+      if (colorCard) {
+        if (colorActive) { openBgUpload(); return; }
+        serverTheme[bgDevice] = { mode: 'none', selected: '', url: cfg.url || currentInput };
+        await saveServer();
+        return;
+      }
+      if (imageCard) {
+        if (cfg.mode === 'single' && selected === imageCard.dataset.bgImage) return;
+        serverTheme[bgDevice] = { mode: 'single', selected: imageCard.dataset.bgImage };
+        await saveServer();
+      }
+    };
+    gallery.ondblclick = event => {
+      if (event.target.closest('[data-bg-api-card]')) return;
+      if (event.target.closest('[data-bg-color-card]')) openBgUpload();
+    };
+    gallery.onkeydown = event => {
+      if (event.target.id === 'af-bg-url' && event.key === 'Enter') {
+        event.preventDefault();
+        applyUrl();
+      }
+    };
+    const apiInput = $id('af-bg-url');
+    apiInput?.addEventListener('focusout', () => {
+      const next = apiInput.value.trim();
+      const before = cfg.url || '';
+      apiCard?.classList.remove('show-input');
+      if (next === before) return;
+      applyUrl();
+    });
+    if (!window.__afBgOutsideClickBound) {
+      window.__afBgOutsideClickBound = true;
+      document.addEventListener('click', event => {
+        if (!event.target.closest('[data-bg-api-card]')) {
+          document.querySelectorAll('.af-bg-api-item.show-input').forEach(card => card.classList.remove('show-input'));
         }
-      };
+      });
     }
+    refreshBgPreview();
     applyServer();
   }
+
   async function loadServer() {
     try {
       serverTheme = await api('/api/theme');
@@ -5068,6 +5654,48 @@ function initPersonalization() {
       drawServer();
     };
   }
+
+  const guardSlider = input => {
+    if (!input || input.dataset.guarded === '1') return;
+    input.dataset.guarded = '1';
+    let blockUntil = 0;
+    let guardValue = input.value;
+    const pointX = event => event.touches && event.touches[0] ? event.touches[0].clientX : event.clientX;
+    const thumbHit = event => {
+      const rect = input.getBoundingClientRect();
+      if (!rect.width) return false;
+      const min = Number(input.min || 0);
+      const max = Number(input.max || 100);
+      const ratio = max === min ? 0 : (Number(input.value) - min) / (max - min);
+      const thumb = 18;
+      const center = rect.left + thumb / 2 + ratio * Math.max(1, rect.width - thumb);
+      return Math.abs(pointX(event) - center) <= 16;
+    };
+    const armGuard = event => {
+      if (thumbHit(event)) return;
+      guardValue = input.value;
+      blockUntil = Date.now() + 450;
+    };
+    input.addEventListener('pointerdown', event => {
+      armGuard(event);
+      if (Date.now() <= blockUntil) event.preventDefault();
+    }, true);
+    input.addEventListener('touchstart', armGuard, { capture: true, passive: true });
+    input.addEventListener('input', event => {
+      if (Date.now() > blockUntil) return;
+      event.stopImmediatePropagation();
+      input.value = guardValue;
+      blockUntil = 0;
+    }, true);
+    input.addEventListener('click', event => {
+      if (Date.now() > blockUntil) return;
+      blockUntil = 0;
+      input.value = guardValue;
+      event.preventDefault();
+      event.stopPropagation();
+    }, true);
+  };
+  ['af-radius', 'af-elev', 'af-blur', 'af-bg-blur', 'af-alpha'].forEach(id => guardSlider($id(id)));
 
   draw();
   loadServer();

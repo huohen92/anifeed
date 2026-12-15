@@ -133,3 +133,21 @@ func (s *Server) sendTriggerTest() error {
 	}
 	return s.sendTriggerWebhook(cfg.Notify, "test", payload.Title, payload.Status, notificationText(cfg.Notify, payload), payload)
 }
+
+// triggerWebhookName returns the display name of the configured trigger
+// webhook. It is used for manual-trigger buttons in the Web UI and bots.
+func triggerWebhookName(cfg *config.Config) string {
+	if cfg == nil {
+		return "触发 Webhook"
+	}
+	for _, ch := range cfg.Notify.EffectiveChannels() {
+		if strings.EqualFold(strings.TrimSpace(ch.Type), "trigger") && strings.TrimSpace(ch.Name) != "" {
+			return strings.TrimSpace(ch.Name)
+		}
+	}
+	return "触发 Webhook"
+}
+
+func triggerWebhookReady(cfg *config.Config) bool {
+	return cfg != nil && cfg.Notify.Trigger.Enabled && strings.TrimSpace(cfg.Notify.Trigger.URL) != ""
+}

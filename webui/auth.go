@@ -9,6 +9,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log"
+	"net"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -96,15 +98,25 @@ type loginAttempt struct {
 	ResetAt time.Time
 }
 
-func loginKey(r *http.Request, username string) string {
-	host := r.RemoteAddr
-	if i := strings.LastIndex(host, ":"); i > 0 {
-		host = host[:i]
+func clientIP(r *http.Request) string {
+	host := strings.TrimSpace(r.RemoteAddr)
+	if parsed, _, err := net.SplitHostPort(host); err == nil {
+		host = parsed
 	}
-	return host + "|" + strings.ToLower(strings.TrimSpace(username))
+	if host == "" {
+		return "unknown"
+	}
+	return host
 }
 
-func loginAllowed(key string) bool {
+func loginKey(r *http.Request, _ string) string {
+	return clientIP(r)
+}
+
+func loginAllowed(key string, maxAttempts int) bool {
+	if maxAttempts <= 0 {
+		maxAttempts = 5
+	}
 	loginLimiter.Lock()
 	defer loginLimiter.Unlock()
 	attempt, ok := loginLimiter.attempts[key]
@@ -112,7 +124,7 @@ func loginAllowed(key string) bool {
 		delete(loginLimiter.attempts, key)
 		return true
 	}
-	return attempt.Count < 5
+	return attempt.Count < maxAttempts
 }
 
 func loginFailed(key string) {
@@ -130,6 +142,28 @@ func loginFailed(key string) {
 	}
 	attempt.Count++
 	loginLimiter.attempts[key] = attempt
+}
+
+func loginWhitelisted(ip string, list []string) bool {
+	ip = strings.TrimSpace(ip)
+	for _, entry := range list {
+		entry = strings.TrimSpace(entry)
+		if entry == "" {
+			continue
+		}
+		if entry == ip {
+			return true
+		}
+		if strings.Contains(entry, "/") {
+			_, network, err := net.ParseCIDR(entry)
+			if err == nil {
+				if parsed := net.ParseIP(ip); parsed != nil && network.Contains(parsed) {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 func loginSucceeded(key string) {
@@ -151,7 +185,7 @@ func (s *Server) withAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		enabled, username, hash, _ := s.authConfig()
 		path := r.URL.Path
-		if strings.HasPrefix(path, "/api/auth/") || path == "/api/health" || path == "/api/session/logout" {
+		if strings.HasPrefix(path, "/api/auth/") || path == "/api/health" || path == "/api/session/logout" || strings.HasPrefix(path, "/api/v1/message/") {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -160,6 +194,10 @@ func (s *Server) withAuth(next http.Handler) http.Handler {
 			return
 		}
 		if s.authSessionValid(r) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if token := s.accessToken(); token != "" && tokenMatches(token, r) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -323,17 +361,27 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, "尚未启用 Web UI 登录")
 		return
 	}
+	ip := clientIP(r)
+	maxAttempts := 5
+	whitelist := []string(nil)
+	if cfg := s.configSnapshot(); cfg != nil {
+		maxAttempts = cfg.Server.LoginMaxAttempts
+		whitelist = cfg.Server.LoginWhitelist
+	}
 	key := loginKey(r, payload.Username)
-	if !loginAllowed(key) {
+	if !loginWhitelisted(ip, whitelist) && !loginAllowed(key, maxAttempts) {
+		log.Printf("[auth] 登录锁定 ip=%s user=%s", ip, strings.TrimSpace(payload.Username))
 		writeAPIError(w, http.StatusTooManyRequests, "登录失败次数过多，请 5 分钟后再试")
 		return
 	}
 	if strings.TrimSpace(payload.Username) != username || !verifyPassword(payload.Password, salt, hash) {
 		loginFailed(key)
+		log.Printf("[auth] 登录失败 ip=%s user=%s", ip, strings.TrimSpace(payload.Username))
 		writeAPIError(w, http.StatusUnauthorized, "账号或密码错误")
 		return
 	}
 	loginSucceeded(key)
+	log.Printf("[auth] 登录成功 ip=%s user=%s", ip, username)
 	s.createAuthSession(w, r, username)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }

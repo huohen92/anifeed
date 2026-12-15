@@ -74,6 +74,8 @@ type TriggerWebhookConfig struct {
 }
 
 type NotifyConfig struct {
+	Channels []NotifyChannel
+
 	Type                   string // auto | generic | wecom
 	Webhook                string
 	Content                []string // summary | details | errors | time
@@ -83,11 +85,103 @@ type NotifyConfig struct {
 	IdleEnabled            bool
 	IdleDays               int
 	Template               string
+	EmojiEnabled           bool
 	DownloadTimeoutMinutes int
 	SkipNoChange           bool
 	HourlyEnabled          bool
 	HourlyHours            []int
 	Trigger                TriggerWebhookConfig
+}
+
+// NotifyChannel is one independently configurable notification recipient.
+type NotifyChannel struct {
+	ID                   string
+	Name                 string
+	Enabled              bool
+	Type                 string // auto | generic | wecom | telegram
+	Webhook              string
+	Content              []string
+	Events               []string
+	IdleEnabled          bool
+	IdleDays             int
+	Template             string
+	TemplateWebhook      string
+	TemplateWeCom        string
+	TemplateTelegram     string
+	TemplateWeComApp     string
+	EmojiEnabled         bool
+	SkipNoChange         bool
+	PosterEnabled        bool
+	HourlyEnabled        bool
+	HourlyHours          []int
+	TelegramAPI          string
+	TelegramToken        string
+	TelegramChatIDs      []string
+	TelegramUseAI        bool
+	TelegramBot          bool
+	WeComMode            string
+	WeComAppBaseURL      string
+	WeComAppCorpID       string
+	WeComAppAgentID      string
+	WeComAppSecret       string
+	WeComAppToUser       string
+	WeComCallbackEnabled bool
+	WeComCallbackToken   string
+	WeComCallbackAESKey  string
+	WeComUseAI           bool
+	WeComAIThinking      bool
+	WeComMenu            string
+	WeComBotID           string
+	WeComBotSecret       string
+	WeComBotChatIDs      []string
+	WeComBotWSURL        string
+	TriggerMethod        string
+	TriggerHeaders       string
+	TriggerContentType   string
+	TriggerBody          string
+}
+
+// EffectiveChannels returns configured channels, or a single legacy channel.
+func (n NotifyConfig) EffectiveChannels() []NotifyChannel {
+	if len(n.Channels) > 0 {
+		return n.Channels
+	}
+	if strings.TrimSpace(n.Webhook) == "" && !n.Trigger.Enabled {
+		return nil
+	}
+	return []NotifyChannel{{
+		ID:            "default",
+		Name:          "默认通知",
+		Enabled:       true,
+		Type:          n.Type,
+		Webhook:       n.Webhook,
+		Content:       append([]string(nil), n.Content...),
+		Events:        append([]string(nil), n.Events...),
+		IdleEnabled:   n.IdleEnabled,
+		IdleDays:      n.IdleDays,
+		Template:      n.Template,
+		EmojiEnabled:  n.EmojiEnabled,
+		SkipNoChange:  n.SkipNoChange,
+		HourlyEnabled: n.HourlyEnabled,
+		HourlyHours:   append([]int(nil), n.HourlyHours...),
+	}}
+}
+
+// NotifyConfigForChannel adapts one channel to the legacy notification shape.
+func NotifyConfigForChannel(ch NotifyChannel) NotifyConfig {
+	return NotifyConfig{
+		Type:          ch.Type,
+		Webhook:       ch.Webhook,
+		Content:       append([]string(nil), ch.Content...),
+		Events:        append([]string(nil), ch.Events...),
+		IdleEnabled:   ch.IdleEnabled,
+		IdleDays:      ch.IdleDays,
+		Template:      ch.Template,
+		EmojiEnabled:  ch.EmojiEnabled,
+		SkipNoChange:  ch.SkipNoChange,
+		HourlyEnabled: ch.HourlyEnabled,
+		HourlyHours:   append([]int(nil), ch.HourlyHours...),
+	}
 }
 
 // TMDBConfig holds TMDB API settings.
@@ -274,12 +368,13 @@ func DefaultAutoConfig() AutoConfig {
 // DefaultNotifyConfig returns the default notification configuration.
 func DefaultNotifyConfig() NotifyConfig {
 	return NotifyConfig{
-		Type:      "auto",
-		Content:   DefaultNotifyContent(),
-		Events:    DefaultNotifyEvents(),
-		OnSuccess: true,
-		OnError:   true,
-		Trigger:   DefaultTriggerWebhookConfig(),
+		Type:         "auto",
+		Content:      DefaultNotifyContent(),
+		EmojiEnabled: true,
+		Events:       DefaultNotifyEvents(),
+		OnSuccess:    true,
+		OnError:      true,
+		Trigger:      DefaultTriggerWebhookConfig(),
 	}
 }
 
@@ -318,6 +413,22 @@ func DefaultSubscriptionConfig() SubscriptionConfig {
 
 // DefaultNotifyTemplate is used for per-item update notifications.
 func DefaultNotifyTemplate() string {
+	return `${eventEmoji} 通知
+🏷️ 事件类型: ${action}
+📄 标题: ${title}
+⭐ 评分: ${score}
+🎬 TMDB标题: ${themoviedbName}
+🔗 BGM: ${bgmUrl}
+📺 季: ${season}
+🎞️ 集: ${episode}
+👥 字幕组: ${subgroup}
+📊 进度: ${currentEpisodeNumber}/${totalEpisodeNumber}
+📅 首播:  ${year}年${month}月${date}日
+📌 事件: ${text}
+🎵 BGM集标题: ${bgmEpisodeTitle}`
+}
+
+func legacyDefaultNotifyTemplate() string {
 	return `通知
 事件类型: ${action}
 标题: ${title}
@@ -333,13 +444,24 @@ BGM: ${bgmUrl}
 BGM集标题: ${bgmEpisodeTitle}`
 }
 
+func normalizeNotifyTemplateForCompare(value string) string {
+	lines := strings.Split(value, "\n")
+	for i := range lines {
+		lines[i] = strings.TrimSpace(lines[i])
+	}
+	if len(lines) > 0 {
+		lines[0] = strings.TrimSpace(strings.TrimPrefix(lines[0], "${eventEmoji} "))
+	}
+	return strings.Join(lines, "\n")
+}
+
 // DefaultNotifyEvents returns all supported notification event keys.
 func DefaultNotifyEvents() []string {
-	return []string{"run", "added", "completed", "failed", "backup", "idle", "hourly", "wash"}
+	return []string{"run", "added", "completed", "renamed", "moved", "failed", "backup", "idle", "wash"}
 }
 
 func normalizeNotifyEvents(values []string) []string {
-	allowed := map[string]bool{"run": true, "added": true, "completed": true, "failed": true, "backup": true, "idle": true, "hourly": true, "wash": true}
+	allowed := map[string]bool{"run": true, "added": true, "completed": true, "renamed": true, "moved": true, "failed": true, "backup": true, "idle": true, "hourly": true, "wash": true}
 	seen := map[string]bool{}
 	result := make([]string, 0, len(values))
 	for _, value := range values {
@@ -352,11 +474,202 @@ func normalizeNotifyEvents(values []string) []string {
 	return result
 }
 
-func notifyEventContains(events []string, target string) bool {
-	for _, event := range events {
-		if event == target {
+// NotifyEventEnabled reports whether a notification event is selected.
+func NotifyEventEnabled(cfg NotifyConfig, event string) bool {
+	events := cfg.Events
+	if len(events) == 0 {
+		events = DefaultNotifyEvents()
+	}
+	for _, value := range events {
+		if value == event {
 			return true
 		}
 	}
 	return false
+}
+
+// TriggerEventEnabled reports whether a trigger-webhook event is selected.
+func TriggerEventEnabled(cfg NotifyConfig, event string) bool {
+	for _, value := range cfg.Trigger.Events {
+		if value == event {
+			return true
+		}
+	}
+	return false
+}
+
+// PostProcessNotifyEnabled reports whether offline completion needs tracking
+// even when no rename/move action is configured.
+func PostProcessNotifyEnabled(cfg *Config) bool {
+	return cfg != nil && (NotifyEventEnabled(cfg.Notify, "completed") || TriggerEventEnabled(cfg.Notify, "completed"))
+}
+
+// DefaultNotifyTemplateForType returns the starter template for one channel type.
+func DefaultNotifyTemplateForType(channelType string) string {
+	if strings.EqualFold(strings.TrimSpace(channelType), "wecom_ws") {
+		return DefaultWeComWSTemplate()
+	}
+	return DefaultNotifyTemplate()
+}
+
+// DefaultWeComWSTemplate is the Markdown template used by WeCom AI bot active pushes.
+func DefaultWeComWSTemplate() string {
+	return `### ${eventEmoji} ${title}
+**事件类型：** ${action}
+**评分：** ${score}
+**TMDB：** ${themoviedbName}
+**BGM：** ${bgmUrl}
+**季 / 集：** ${season} / ${episode}
+**字幕组：** ${subgroup}
+**进度：** ${currentEpisodeNumber}/${totalEpisodeNumber}
+**首播：** ${year}年${month}月${date}日
+**事件：** ${text}
+**BGM 集标题：** ${bgmEpisodeTitle}`
+}
+
+// IsDefaultNotifyTemplate reports whether value is one of the built-in defaults.
+func IsDefaultNotifyTemplate(value string) bool {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return true
+	}
+	firstLine := strings.SplitN(value, "\n", 2)[0]
+	if firstLine != "通知" && firstLine != "${eventEmoji} 通知" {
+		return false
+	}
+	return strings.Contains(value, "事件类型: ${action}") && strings.Contains(value, "BGM集标题: ${bgmEpisodeTitle}")
+}
+
+func setNotifyChannelTemplate(ch *NotifyChannel, channelType, value string) {
+	switch strings.ToLower(strings.TrimSpace(channelType)) {
+	case "wecom":
+		ch.TemplateWeCom = value
+	case "wecom_app":
+		ch.TemplateWeComApp = value
+	case "wecom_ws":
+		ch.TemplateWeCom = value
+	case "telegram":
+		ch.TemplateTelegram = value
+	default:
+		ch.TemplateWebhook = value
+	}
+}
+
+func fillNotifyChannelTemplates(ch *NotifyChannel) {
+	all := []string{strings.TrimSpace(ch.TemplateWebhook), strings.TrimSpace(ch.TemplateWeCom), strings.TrimSpace(ch.TemplateWeComApp), strings.TrimSpace(ch.TemplateTelegram)}
+	allSame := all[0] != ""
+	for _, value := range all[1:] {
+		if value != all[0] {
+			allSame = false
+			break
+		}
+	}
+	if allSame {
+		ch.TemplateWebhook = DefaultNotifyTemplateForType("webhook")
+		ch.TemplateWeCom = DefaultNotifyTemplateForType("wecom")
+		ch.TemplateWeComApp = DefaultNotifyTemplateForType("wecom_app")
+		ch.TemplateTelegram = DefaultNotifyTemplateForType("telegram")
+		switch activeChannelTemplateKey(ch.Type) {
+		case "wecom":
+			ch.Template = ch.TemplateWeCom
+		case "wecom_app":
+			ch.Template = ch.TemplateWeComApp
+		case "telegram":
+			ch.Template = ch.TemplateTelegram
+		default:
+			ch.Template = ch.TemplateWebhook
+		}
+		return
+	}
+	active := strings.TrimSpace(ch.Template)
+	activeIsDefault := IsDefaultNotifyTemplate(active)
+	for _, channelType := range []string{"webhook", "wecom", "wecom_app", "telegram"} {
+		var current *string
+		switch channelType {
+		case "wecom":
+			current = &ch.TemplateWeCom
+		case "wecom_app":
+			current = &ch.TemplateWeComApp
+		case "telegram":
+			current = &ch.TemplateTelegram
+		default:
+			current = &ch.TemplateWebhook
+		}
+		if strings.TrimSpace(*current) != "" {
+			if IsDefaultNotifyTemplate(*current) {
+				*current = DefaultNotifyTemplateForType(channelType)
+			}
+			continue
+		}
+		if channelType == activeChannelTemplateKey(ch.Type) && active != "" && !activeIsDefault {
+			*current = active
+			continue
+		}
+		*current = DefaultNotifyTemplateForType(channelType)
+	}
+	activeKey := activeChannelTemplateKey(ch.Type)
+	if activeKey != "webhook" {
+		var activePtr *string
+		switch activeKey {
+		case "wecom":
+			activePtr = &ch.TemplateWeCom
+		case "wecom_app":
+			activePtr = &ch.TemplateWeComApp
+		case "telegram":
+			activePtr = &ch.TemplateTelegram
+		}
+		if activePtr != nil && strings.Contains(*activePtr, "BGM集标题") {
+			*activePtr = DefaultNotifyTemplateForType(activeKey)
+		}
+	}
+	if activeKey != "webhook" {
+		var activePtr *string
+		switch activeKey {
+		case "wecom":
+			activePtr = &ch.TemplateWeCom
+		case "wecom_app":
+			activePtr = &ch.TemplateWeComApp
+		case "telegram":
+			activePtr = &ch.TemplateTelegram
+		}
+		if activePtr != nil {
+			lines := strings.Split(*activePtr, "\n")
+			clean := make([]string, 0, len(lines))
+			for _, line := range lines {
+				if strings.Contains(line, "🖼️ 海报:") || strings.TrimSpace(line) == "${poster}" {
+					continue
+				}
+				clean = append(clean, line)
+			}
+			*activePtr = strings.TrimSpace(strings.Join(clean, "\n"))
+			if !strings.Contains(*activePtr, "事件类型: ${action}") && strings.Contains(*activePtr, "${action}") {
+				*activePtr = DefaultNotifyTemplateForType(activeKey)
+			}
+		}
+	}
+	switch activeKey {
+	case "wecom":
+		ch.Template = ch.TemplateWeCom
+	case "wecom_app":
+		ch.Template = ch.TemplateWeComApp
+	case "telegram":
+		ch.Template = ch.TemplateTelegram
+	default:
+		ch.Template = ch.TemplateWebhook
+	}
+}
+
+func activeChannelTemplateKey(channelType string) string {
+	switch strings.ToLower(strings.TrimSpace(channelType)) {
+	case "wecom":
+		return "wecom"
+	case "wecom_app":
+		return "wecom_app"
+	case "wecom_ws":
+		return "wecom"
+	case "telegram":
+		return "telegram"
+	default:
+		return "webhook"
+	}
 }

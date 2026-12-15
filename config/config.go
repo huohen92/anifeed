@@ -97,6 +97,7 @@ type Config struct {
 	Auto         AutoConfig
 	Notify       NotifyConfig
 	AI           AIConfig
+	Telegram     TelegramConfig
 	Lab          LabConfig
 	Downloaders  DownloadersConfig
 	RSS          map[string][]RssConfig // Keyed by site host
@@ -139,6 +140,14 @@ type DownloadersConfig struct {
 }
 
 // AIConfig controls the optional AI assistant.
+type TelegramConfig struct {
+	Enabled        bool
+	Token          string
+	API            string
+	AllowedChatIDs []string
+	UseAI          bool
+}
+
 type AIConfig struct {
 	Enabled    bool
 	Provider   string
@@ -162,6 +171,8 @@ type ServerConfig struct {
 	AuthUsername     string
 	AuthPasswordHash string
 	AuthPasswordSalt string
+	LoginMaxAttempts int
+	LoginWhitelist   []string
 }
 
 // DatabaseConfig represents database configuration
@@ -323,6 +334,11 @@ func Resolve(cli CLIParams, toml *TOMLConfig, tomlPath string, legacy *LegacyCon
 		cfg.Server.AuthUsername = toml.Server.AuthUsername
 		cfg.Server.AuthPasswordHash = toml.Server.AuthPasswordHash
 		cfg.Server.AuthPasswordSalt = toml.Server.AuthPasswordSalt
+		cfg.Server.LoginMaxAttempts = toml.Server.LoginMaxAttempts
+		cfg.Server.LoginWhitelist = append([]string(nil), toml.Server.LoginWhitelist...)
+		if cfg.Server.LoginMaxAttempts <= 0 {
+			cfg.Server.LoginMaxAttempts = 5
+		}
 	}
 
 	// Database priority: TOML database.path > existing db.sqlite > default "db.sqlite"
@@ -539,21 +555,66 @@ func Resolve(cli CLIParams, toml *TOMLConfig, tomlPath string, legacy *LegacyCon
 			cfg.Notify.Content = append([]string(nil), toml.Notify.Content...)
 		}
 		cfg.Notify.Events = normalizeNotifyEvents(toml.Notify.Events)
-		if len(cfg.Notify.Events) > 0 && !notifyEventContains(cfg.Notify.Events, "backup") {
-			cfg.Notify.Events = append(cfg.Notify.Events, "backup")
-		}
 		if toml.Notify.OnSuccess != nil {
 			cfg.Notify.OnSuccess = *toml.Notify.OnSuccess
 		}
 		if toml.Notify.OnError != nil {
 			cfg.Notify.OnError = *toml.Notify.OnError
 		}
+		if toml.Notify.EmojiEnabled != nil {
+			cfg.Notify.EmojiEnabled = *toml.Notify.EmojiEnabled
+		}
 		cfg.Notify.IdleEnabled = toml.Notify.IdleEnabled
 		if toml.Notify.IdleDays > 0 {
 			cfg.Notify.IdleDays = toml.Notify.IdleDays
 		}
+		if len(toml.Notify.Channels) > 0 {
+			cfg.Notify.Channels = make([]NotifyChannel, 0, len(toml.Notify.Channels))
+			for _, c := range toml.Notify.Channels {
+				chatIDs := make([]string, 0, len(c.TelegramChatIDs))
+				for _, id := range c.TelegramChatIDs {
+					if value := strings.TrimSpace(id); value != "" {
+						chatIDs = append(chatIDs, value)
+					}
+				}
+				cfg.Notify.Channels = append(cfg.Notify.Channels, NotifyChannel{
+					ID: c.ID, Name: c.Name, Enabled: c.Enabled, Type: c.Type, Webhook: c.Webhook,
+					Content: append([]string(nil), c.Content...), Events: normalizeNotifyEvents(c.Events),
+					IdleEnabled: c.IdleEnabled, IdleDays: c.IdleDays, Template: c.Template,
+					TemplateWebhook: c.TemplateWebhook, TemplateWeCom: c.TemplateWeCom,
+					TemplateTelegram: c.TemplateTelegram, TemplateWeComApp: c.TemplateWeComApp,
+					EmojiEnabled: c.EmojiEnabled, SkipNoChange: c.SkipNoChange, PosterEnabled: c.PosterEnabled,
+					HourlyEnabled: c.HourlyEnabled, HourlyHours: normalizeHours(c.HourlyHours),
+					TelegramAPI: c.TelegramAPI, TelegramToken: c.TelegramToken,
+					TelegramChatIDs: chatIDs, TelegramUseAI: c.TelegramUseAI, TelegramBot: c.TelegramBot,
+					WeComMode: c.WeComMode, WeComAppBaseURL: c.WeComAppBaseURL, WeComAppCorpID: c.WeComAppCorpID,
+					WeComAppAgentID: c.WeComAppAgentID, WeComAppSecret: c.WeComAppSecret, WeComAppToUser: c.WeComAppToUser, WeComCallbackEnabled: c.WeComCallbackEnabled, WeComCallbackToken: c.WeComCallbackToken, WeComCallbackAESKey: c.WeComCallbackAESKey, WeComUseAI: c.WeComUseAI, WeComAIThinking: c.WeComAIThinking, WeComMenu: c.WeComMenu, WeComBotID: c.WeComBotID, WeComBotSecret: c.WeComBotSecret, WeComBotChatIDs: append([]string(nil), c.WeComBotChatIDs...), WeComBotWSURL: c.WeComBotWSURL,
+					TriggerMethod: c.TriggerMethod, TriggerHeaders: c.TriggerHeaders, TriggerContentType: c.TriggerContentType, TriggerBody: c.TriggerBody,
+				})
+			}
+			for i := range cfg.Notify.Channels {
+				fillNotifyChannelTemplates(&cfg.Notify.Channels[i])
+				if strings.EqualFold(strings.TrimSpace(cfg.Notify.Channels[i].Type), "wecom") || strings.EqualFold(strings.TrimSpace(cfg.Notify.Channels[i].Type), "wecom_app") {
+					if strings.TrimSpace(cfg.Notify.Channels[i].WeComMode) == "" {
+						cfg.Notify.Channels[i].WeComMode = "news"
+					}
+				}
+			}
+			if len(cfg.Notify.Channels) > 0 {
+				first := cfg.Notify.Channels[0]
+				cfg.Notify.Type, cfg.Notify.Webhook = first.Type, first.Webhook
+				cfg.Notify.Content, cfg.Notify.Events = first.Content, first.Events
+				cfg.Notify.IdleEnabled, cfg.Notify.IdleDays = first.IdleEnabled, first.IdleDays
+				cfg.Notify.Template, cfg.Notify.EmojiEnabled = first.Template, first.EmojiEnabled
+				cfg.Notify.SkipNoChange, cfg.Notify.HourlyEnabled = first.SkipNoChange, first.HourlyEnabled
+				cfg.Notify.HourlyHours = first.HourlyHours
+			}
+		}
 		if strings.TrimSpace(toml.Notify.Template) != "" {
 			cfg.Notify.Template = toml.Notify.Template
+			if normalizeNotifyTemplateForCompare(cfg.Notify.Template) == normalizeNotifyTemplateForCompare(legacyDefaultNotifyTemplate()) {
+				cfg.Notify.Template = DefaultNotifyTemplate()
+			}
 		}
 		if toml.Notify.DownloadTimeoutMinutes > 0 {
 			cfg.Notify.DownloadTimeoutMinutes = toml.Notify.DownloadTimeoutMinutes
@@ -580,9 +641,6 @@ func Resolve(cli CLIParams, toml *TOMLConfig, tomlPath string, legacy *LegacyCon
 		if cfg.Notify.Trigger.TimeoutSeconds <= 0 {
 			cfg.Notify.Trigger.TimeoutSeconds = 10
 		}
-		if len(cfg.Notify.Trigger.Events) > 0 && !notifyEventContains(cfg.Notify.Trigger.Events, "backup") {
-			cfg.Notify.Trigger.Events = append(cfg.Notify.Trigger.Events, "backup")
-		}
 		if len(cfg.Notify.Trigger.Events) == 0 {
 			cfg.Notify.Trigger.Events = DefaultNotifyEvents()
 		}
@@ -598,6 +656,83 @@ func Resolve(cli CLIParams, toml *TOMLConfig, tomlPath string, legacy *LegacyCon
 				d.TimeoutSeconds = cfg.Notify.Trigger.TimeoutSeconds
 				return d
 			}()
+		}
+		{
+			triggerChannel := -1
+			for i := range cfg.Notify.Channels {
+				if strings.EqualFold(strings.TrimSpace(cfg.Notify.Channels[i].Type), "trigger") {
+					triggerChannel = i
+					break
+				}
+			}
+			if triggerChannel < 0 && cfg.Notify.Trigger.Enabled {
+				trigger := cfg.Notify.Trigger
+				cfg.Notify.Channels = append(cfg.Notify.Channels, NotifyChannel{
+					ID: "trigger", Name: "触发 Webhook", Enabled: true, Type: "trigger",
+					Webhook: trigger.URL, Events: trigger.Events,
+					TriggerMethod: trigger.Method, TriggerHeaders: trigger.Headers,
+					TriggerContentType: trigger.ContentType, TriggerBody: trigger.Body,
+				})
+				triggerChannel = len(cfg.Notify.Channels) - 1
+			}
+			if triggerChannel >= 0 {
+				ch := cfg.Notify.Channels[triggerChannel]
+				method := strings.ToUpper(strings.TrimSpace(ch.TriggerMethod))
+				if method == "" {
+					method = "POST"
+				}
+				contentType := strings.TrimSpace(ch.TriggerContentType)
+				if contentType == "" {
+					contentType = "application/json"
+				}
+				body := ch.TriggerBody
+				if strings.TrimSpace(body) == "" {
+					body = DefaultTriggerWebhookConfig().Body
+				}
+				events := ch.Events
+				if len(events) == 0 {
+					events = DefaultNotifyEvents()
+				}
+				cfg.Notify.Trigger = TriggerWebhookConfig{
+					Enabled: ch.Enabled, URL: strings.TrimSpace(ch.Webhook), Method: method,
+					Headers: ch.TriggerHeaders, ContentType: contentType, Body: body,
+					Events: events, TimeoutSeconds: 10,
+				}
+			}
+		}
+		useTelegramAI := true
+		if toml.Telegram.UseAI != nil {
+			useTelegramAI = *toml.Telegram.UseAI
+		}
+		cfg.Telegram = TelegramConfig{
+			Enabled: toml.Telegram.Enabled, Token: strings.TrimSpace(toml.Telegram.Token),
+			API: strings.TrimSpace(toml.Telegram.API), AllowedChatIDs: normalizeChatIDs(toml.Telegram.AllowedChatIDs),
+			UseAI: useTelegramAI,
+		}
+		if cfg.Telegram.API == "" {
+			cfg.Telegram.API = "https://api.telegram.org"
+		}
+		hasTelegramChannel := false
+		for _, ch := range cfg.Notify.Channels {
+			if !strings.EqualFold(strings.TrimSpace(ch.Type), "telegram") {
+				continue
+			}
+			hasTelegramChannel = true
+			if !ch.Enabled || !ch.TelegramBot {
+				continue
+			}
+			cfg.Telegram = TelegramConfig{
+				Enabled: true,
+				Token:   strings.TrimSpace(ch.TelegramToken), API: strings.TrimSpace(ch.TelegramAPI),
+				AllowedChatIDs: append([]string(nil), ch.TelegramChatIDs...), UseAI: ch.TelegramUseAI,
+			}
+			if cfg.Telegram.API == "" {
+				cfg.Telegram.API = "https://api.telegram.org"
+			}
+			break
+		}
+		if hasTelegramChannel && !cfg.Telegram.Enabled {
+			cfg.Telegram.Enabled = false
 		}
 		cfg.AI = AIConfig{
 			Enabled: toml.AI.Enabled, Provider: strings.TrimSpace(toml.AI.Provider),
@@ -800,4 +935,18 @@ func normalizeWashMode(value string) string {
 		return "full"
 	}
 	return "safe"
+}
+
+func normalizeChatIDs(values []string) []string {
+	out := make([]string, 0, len(values))
+	seen := map[string]bool{}
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		if value == "" || seen[value] {
+			continue
+		}
+		seen[value] = true
+		out = append(out, value)
+	}
+	return out
 }

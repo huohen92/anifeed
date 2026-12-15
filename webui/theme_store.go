@@ -18,6 +18,7 @@ import (
 type themeDeviceSettings struct {
 	Mode     string `json:"mode"`
 	Selected string `json:"selected"`
+	URL      string `json:"url,omitempty"`
 }
 
 type themeSettings struct {
@@ -62,10 +63,10 @@ func (s *Server) loadThemeSettings() themeSettings {
 		return out
 	}
 	_ = json.Unmarshal(data, &out)
-	if out.Desktop.Mode != "none" {
+	if out.Desktop.Mode != "none" && out.Desktop.Mode != "url" {
 		out.Desktop.Mode = "single"
 	}
-	if out.Mobile.Mode != "none" {
+	if out.Mobile.Mode != "none" && out.Mobile.Mode != "url" {
 		out.Mobile.Mode = "single"
 	}
 	return out
@@ -89,10 +90,14 @@ func (s *Server) saveThemeSettings(settings themeSettings) error {
 }
 
 func normalizeThemeMode(mode string) string {
-	if strings.ToLower(strings.TrimSpace(mode)) == "none" {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "none":
 		return "none"
+	case "url":
+		return "url"
+	default:
+		return "single"
 	}
-	return "single"
 }
 
 func (s *Server) listThemeImages(device string) []themeImage {
@@ -221,7 +226,7 @@ func (s *Server) handleThemeUpload(w http.ResponseWriter, r *http.Request) {
 	if device == "mobile" {
 		deviceSettings = &settings.Mobile
 	}
-	if deviceSettings.Selected == "" {
+	if r.URL.Query().Get("select") == "1" || deviceSettings.Selected == "" {
 		deviceSettings.Selected = name
 		deviceSettings.Mode = "single"
 		_ = s.saveThemeSettings(settings)
@@ -289,4 +294,141 @@ func themeImageExt(data []byte) string {
 		return ".webp"
 	}
 	return ""
+}
+
+func (s *Server) saveThemeImageData(device string, data []byte) (string, error) {
+	ext := themeImageExt(data)
+	if ext == "" {
+		return "", fmt.Errorf("仅支持 JPG、PNG、WebP、GIF 图片")
+	}
+	if err := os.MkdirAll(s.themeDir(), 0o755); err != nil {
+		return "", err
+	}
+	random := make([]byte, 4)
+	_, _ = rand.Read(random)
+	name := fmt.Sprintf("%s-%d-%s%s", device, time.Now().UnixNano(), hex.EncodeToString(random), ext)
+	if err := os.WriteFile(filepath.Join(s.themeDir(), name), data, 0o644); err != nil {
+		return "", err
+	}
+	return name, nil
+}
+
+const themeDesktopUA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+const themeMobileUA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
+
+func themeRequestUA(device string) string {
+	if device == "mobile" {
+		return themeMobileUA
+	}
+	return themeDesktopUA
+}
+
+func (s *Server) handleThemeURL(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeAPIError(w, http.StatusMethodNotAllowed, "仅支持 POST")
+		return
+	}
+	var payload struct {
+		URL    string `json:"url"`
+		Device string `json:"device"`
+		Select *bool  `json:"select"`
+	}
+	if err := decodeJSON(w, r, &payload); err != nil {
+		writeAPIError(w, http.StatusBadRequest, "请求格式错误")
+		return
+	}
+	device := strings.TrimSpace(payload.Device)
+	if device != "desktop" && device != "mobile" {
+		writeAPIError(w, http.StatusBadRequest, "设备参数无效")
+		return
+	}
+	rawURL := strings.TrimSpace(payload.URL)
+	if !strings.HasPrefix(rawURL, "http://") && !strings.HasPrefix(rawURL, "https://") {
+		writeAPIError(w, http.StatusBadRequest, "仅支持 http(s) 图片地址")
+		return
+	}
+	client := &http.Client{Timeout: 60 * time.Second}
+	req, err := http.NewRequest(http.MethodGet, rawURL, nil)
+	if err != nil {
+		writeAPIError(w, http.StatusBadRequest, "图片地址无效: "+err.Error())
+		return
+	}
+	req.Header.Set("Accept", "image/*,*/*;q=0.8")
+	req.Header.Set("User-Agent", themeRequestUA(device))
+	resp, err := client.Do(req)
+	if err != nil {
+		writeAPIError(w, http.StatusBadGateway, "图片地址无法访问: "+err.Error())
+		return
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 10<<20+1))
+	if err != nil {
+		writeAPIError(w, http.StatusBadGateway, "读取图片失败: "+err.Error())
+		return
+	}
+	if len(data) > 10<<20 {
+		writeAPIError(w, http.StatusBadRequest, "图片不能超过 10MB")
+		return
+	}
+	name, err := s.saveThemeImageData(device, data)
+	if err != nil {
+		writeAPIError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	settings := s.loadThemeSettings()
+	deviceSettings := &settings.Desktop
+	if device == "mobile" {
+		deviceSettings = &settings.Mobile
+	}
+	if payload.Select == nil || *payload.Select {
+		deviceSettings.Selected = name
+		deviceSettings.Mode = "single"
+		if err := s.saveThemeSettings(settings); err != nil {
+			writeAPIError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"name": name, "url": "/api/theme/image?name=" + name, "theme": s.themeResponse()})
+}
+
+func (s *Server) handleThemeProxy(w http.ResponseWriter, r *http.Request) {
+	rawURL := strings.TrimSpace(r.URL.Query().Get("url"))
+	if !strings.HasPrefix(rawURL, "http://") && !strings.HasPrefix(rawURL, "https://") {
+		http.Error(w, "invalid url", http.StatusBadRequest)
+		return
+	}
+	displayDevice := r.URL.Query().Get("device")
+	client := &http.Client{Timeout: 60 * time.Second}
+	req, err := http.NewRequest(http.MethodGet, rawURL, nil)
+	if err != nil {
+		http.Error(w, "invalid url", http.StatusBadRequest)
+		return
+	}
+	req.Header.Set("Accept", "image/*,*/*;q=0.8")
+	req.Header.Set("User-Agent", themeRequestUA(displayDevice))
+	resp, err := client.Do(req)
+	if err != nil {
+		http.Error(w, "image fetch failed", http.StatusBadGateway)
+		return
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 12<<20+1))
+	if err != nil {
+		http.Error(w, "image read failed", http.StatusBadGateway)
+		return
+	}
+	if len(data) > 12<<20 {
+		http.Error(w, "image too large", http.StatusRequestEntityTooLarge)
+		return
+	}
+	ext := themeImageExt(data)
+	if ext == "" {
+		http.Error(w, "not an image", http.StatusBadGateway)
+		return
+	}
+	contentType := http.DetectContentType(data)
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Cache-Control", "no-store, max-age=0")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	_, _ = w.Write(data)
 }

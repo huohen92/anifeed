@@ -1,0 +1,10 @@
+{
+  "desktop": {
+    "mode": "single",
+    "selected": "builtin-desktop-3"
+  },
+  "mobile": {
+    "mode": "single",
+    "selected": "builtin-mobile-3"
+  }
+}

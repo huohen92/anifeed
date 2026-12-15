@@ -1,8 +1,10 @@
 package webui
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
+	"time"
 )
 
 type configPayload struct {
@@ -80,4 +82,54 @@ func (s *Server) handleGetFeeds(w http.ResponseWriter, _ *http.Request) {
 		"feeds": resp.Config.RSS,
 		"meta":  resp.Meta,
 	})
+}
+
+func (s *Server) handleSaveNotifyChannel(w http.ResponseWriter, r *http.Request) {
+	var ch EditableNotifyChannel
+	if err := decodeJSON(w, r, &ch); err != nil {
+		writeAPIError(w, http.StatusBadRequest, "渠道配置格式错误: "+err.Error())
+		return
+	}
+	ch.ID = strings.TrimSpace(ch.ID)
+	ch.Name = strings.TrimSpace(ch.Name)
+	if ch.ID == "" {
+		ch.ID = fmt.Sprintf("ch_%d", time.Now().UnixNano())
+	}
+	if ch.Name == "" {
+		ch.Name = "未命名渠道"
+	}
+	resp, err := s.loadEditable()
+	if err != nil {
+		writeAPIError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	found := -1
+	for i := range resp.Config.Notify.Channels {
+		if resp.Config.Notify.Channels[i].ID == ch.ID {
+			found = i
+			if oldType := strings.TrimSpace(resp.Config.Notify.Channels[i].Type); oldType != "" && !strings.EqualFold(oldType, strings.TrimSpace(ch.Type)) {
+				writeAPIError(w, http.StatusBadRequest, "通知渠道类型创建后不可修改")
+				return
+			}
+			break
+		}
+	}
+	if found >= 0 {
+		ch.Type = resp.Config.Notify.Channels[found].Type
+		resp.Config.Notify.Channels[found] = ch
+	} else {
+		resp.Config.Notify.Channels = append(resp.Config.Notify.Channels, ch)
+	}
+	saved, err := s.saveEditable(&resp.Config)
+	if err != nil {
+		writeAPIError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	for _, item := range saved.Config.Notify.Channels {
+		if item.ID == ch.ID {
+			ch = item
+			break
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"channel": ch, "channels": saved.Config.Notify.Channels})
 }

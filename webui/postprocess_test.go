@@ -292,3 +292,25 @@ func TestDetectSeason(t *testing.T) {
 		}
 	}
 }
+
+func TestProcessPostTaskFlags(t *testing.T) {
+	fs := &fakePostFS{entry: cloudfs.Entry{ID: "f1", Name: "[Sub] Anime - 01.mkv", ParentID: "offline", Type: cloudfs.EntryTypeFile}}
+	task := &elevengo.OfflineTask{FileId: "f1", Name: "[Sub] Anime - 01.mkv"}
+	pending := store.PostTask{Title: "[Sub] Anime - 01.mkv", ConfigName: "测试番剧", OfflineCid: "offline"}
+	flags := postProcessFlags{}
+	if _, err := processPostTaskWithFlags(context.Background(), fs, task, pending, postConfig(true, true), "", &flags); err != nil {
+		t.Fatal(err)
+	}
+	if !flags.Renamed || !flags.Moved {
+		t.Fatalf("flags = %+v", flags)
+	}
+}
+
+func TestPostProcessTrackingForOfflineCompletion(t *testing.T) {
+	cfg := &config.Config{Notify: config.DefaultNotifyConfig()}
+	cfg.Rename.Enabled = false
+	cfg.Offline.DualFolder = false
+	if !postProcessTrackingEnabled(cfg) {
+		t.Fatal("completed notification should enable offline tracking")
+	}
+}
