@@ -6,7 +6,7 @@ on:
       tag:
         description: "Image tag, e.g. 0.3.9"
         required: true
-        default: "0.3.16"
+        default: "0.3.17"
 
 permissions:
   contents: read

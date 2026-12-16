@@ -56,3 +56,27 @@ func TestExtract115ShareWithTrailingFragmentAndChinese(t *testing.T) {
 		t.Fatalf("parsed code=%q password=%q ok=%v", code, password, ok)
 	}
 }
+
+func TestFormatBotAutoSaveOutcome(t *testing.T) {
+	success := formatBotAutoSaveOutcome(botAutoSaveOutcome{
+		OfflineAdded: 2,
+		Details:      []string{"• 离线任务：已提交 2 个"},
+	})
+	if !strings.Contains(success, "✅ 自动转存成功") || !strings.Contains(success, "保存位置") {
+		t.Fatalf("success prompt = %q", success)
+	}
+	partial := formatBotAutoSaveOutcome(botAutoSaveOutcome{
+		ShareFiles: 1,
+		Details:    []string{"• 115 分享：已转存 1 个文件"},
+		Errors:     []string{"• 离线任务添加失败：timeout"},
+	})
+	if !strings.Contains(partial, "⚠️ 自动转存部分成功") || !strings.Contains(partial, "失败") {
+		t.Fatalf("partial prompt = %q", partial)
+	}
+	failed := formatBotAutoSaveOutcome(botAutoSaveOutcome{
+		Errors: []string{"• 115 分享转存失败：expired"},
+	})
+	if !strings.Contains(failed, "❌ 自动转存失败") {
+		t.Fatalf("failure prompt = %q", failed)
+	}
+}

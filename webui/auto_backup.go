@@ -33,7 +33,7 @@ func (s *Server) recordAutoBackupFailures(cfg *config.Config, results []p115.Fee
 			if !ok {
 				continue
 			}
-			addFailed := strings.Contains(strings.ToLower(result.Error), "add offline task")
+			addFailed := result.Failed > 0 || result.Rejected > 0 || strings.Contains(strings.ToLower(result.Error), "add offline task")
 			s.backupMu.Lock()
 			if s.backupFailures == nil {
 				s.backupFailures = map[string]int{}
@@ -47,7 +47,7 @@ func (s *Server) recordAutoBackupFailures(cfg *config.Config, results []p115.Fee
 					s.backupTriggered[feed.Url] = true
 				}
 				s.backupMu.Unlock()
-				log.Printf("[auto-backup] 主 RSS 连续添加失败 %d/%d: %s", count, threshold, feed.Name)
+				log.Printf("[auto-backup] 主 RSS 连续失败 %d/%d: %s（失败任务 %d，拒绝 %d）", count, threshold, feed.Name, result.Failed, result.Rejected)
 				if trigger {
 					go s.autoBackupSubgroups(cfg, feed.Url, "failure")
 				}

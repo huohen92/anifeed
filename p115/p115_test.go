@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/huohen92/anifeed/rsssite"
+	"github.com/huohen92/anifeed/store"
 )
 
 func TestSuccessfulMagnetItemsPreservesHashAlignment(t *testing.T) {
@@ -100,4 +101,27 @@ func TestResilientHTTPClientFixesNilBody(t *testing.T) {
 		t.Fatal("body is nil")
 	}
 	resp.Body.Close()
+}
+
+func TestCleanupFailedTasksCountsAndDeletes(t *testing.T) {
+	st, err := store.NewWithPath(filepath.Join(t.TempDir(), "test.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	items := []rsssite.MagnetItem{{Link: "l", Title: "t", Magnet: "magnet:?xt=urn:btih:a"}}
+	if err := st.SaveMagnetItemsWithPostprocess(items, "番剧", "https://example.com/rss", []string{"hash-a"}, "cid", 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.FailPostTask("hash-a", "failed", 1); err != nil {
+		t.Fatal(err)
+	}
+	ag := &Agent{StoreInstance: st}
+	count := ag.cleanupFailedTasks(&rsssite.RssConfig{Name: "番剧", Url: "https://example.com/rss"})
+	if count != 1 {
+		t.Fatalf("cleanup count = %d", count)
+	}
+	if st.HasItem("magnet:?xt=urn:btih:a") {
+		t.Fatal("failed item was not cleaned")
+	}
 }

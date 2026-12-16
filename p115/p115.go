@@ -254,6 +254,7 @@ type FeedRunResult struct {
 	Cached          int      `json:"cached"`
 	Empty           int      `json:"empty"`
 	Added           int      `json:"added"`
+	Failed          int      `json:"failed,omitempty"`
 	AddedTitles     []string `json:"added_titles,omitempty"`
 	Skipped         int      `json:"skipped"`
 	Rejected        int      `json:"rejected"`
@@ -265,27 +266,30 @@ type FeedRunResult struct {
 
 // cleanupFailedTasks removes failed 115 offline tasks and their local rows
 // before retrying a feed, so a failed item can be submitted again.
-func (ag *Agent) cleanupFailedTasks(config *rsssite.RssConfig) {
+func (ag *Agent) cleanupFailedTasks(config *rsssite.RssConfig) int {
 	if ag == nil || ag.StoreInstance == nil || config == nil {
-		return
+		return 0
 	}
 	hashes, err := ag.StoreInstance.FailedTaskHashesForFeed(config.Url, config.Name)
 	if err != nil || len(hashes) == 0 {
 		if err != nil {
 			log.Printf("[warning] [%s] 读取失败离线任务失败: %v\n", config.Name, err)
 		}
-		return
+		return 0
 	}
-	for _, chunk := range chunkBy(hashes, 200) {
-		if err := ag.Agent.OfflineDelete(chunk, option.OfflineDelete()); err != nil {
-			log.Printf("[warning] [%s] 删除 115 失败任务失败: %v\n", config.Name, err)
+	if ag.Agent != nil {
+		for _, chunk := range chunkBy(hashes, 200) {
+			if err := ag.Agent.OfflineDelete(chunk, option.OfflineDelete()); err != nil {
+				log.Printf("[warning] [%s] 删除 115 失败任务失败: %v\n", config.Name, err)
+			}
 		}
 	}
 	if err := ag.StoreInstance.DeleteTaskRecords(hashes); err != nil {
 		log.Printf("[warning] [%s] 清理失败任务记录失败: %v\n", config.Name, err)
-		return
+		return len(hashes)
 	}
 	log.Printf("[%s] 已清理 %d 个失败的离线任务，准备重新添加\n", config.Name, len(hashes))
+	return len(hashes)
 }
 
 func mergeCovered(covered map[int]bool, episodes []int) {
@@ -363,7 +367,7 @@ func (ag *Agent) runRssConfig(config *rsssite.RssConfig, skipEpisodes map[int]bo
 		result.Site = site
 	}
 
-	ag.cleanupFailedTasks(config)
+	result.Failed = ag.cleanupFailedTasks(config)
 
 	total, magnetItems, err := rsssite.GetMagnetItemListWithStats(config)
 	if err != nil {

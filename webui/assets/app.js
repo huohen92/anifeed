@@ -3319,7 +3319,7 @@ function openFeedModal(index, prefill = null) {
             <div class="feed-form-section-head">备用 RSS 策略</div>
             <div class="form-grid">
               <label class="field span-2"><span>启用自动加入备用 RSS</span><span class="check" style="height:32px"><span class="switch"><input type="checkbox" id="feed-auto-backup" ${feed.auto_backup !== false ? 'checked' : ''}><span></span></span><span>仅对该订阅生效</span><button class="help-dot" type="button" id="feed-auto-backup-help" title="查看说明">?</button></span></label>
-              <label class="field span-2"><span>连续失败后自动加入备用 RSS</span><span class="check" style="height:32px"><span class="switch"><input type="checkbox" id="feed-auto-backup-failures" ${feed.auto_backup_failures !== false ? 'checked' : ''}><span></span></span><span>主 RSS 连续添加失败达到全局次数后触发</span></span></label>
+              <label class="field span-2"><span>连续失败后自动加入备用 RSS</span><span class="check" style="height:32px"><span class="switch"><input type="checkbox" id="feed-auto-backup-failures" ${feed.auto_backup_failures !== false ? 'checked' : ''}><span></span></span><span>主 RSS 连续添加或下载失败达到全局次数后触发</span></span></label>
               <label class="field span-2"><span>摸鱼后自动加入备用 RSS</span><span class="check" style="height:32px"><span class="switch"><input type="checkbox" id="feed-auto-backup-idle" ${feed.auto_backup_idle ? 'checked' : ''}><span></span></span><span>超过摸鱼提醒天数后触发；全局「摸鱼后自动补充」也需开启</span></span></label>
 
               <label class="field span-2"><span>自动备用 RSS 使用 TMDB 集数偏移</span><span class="check" style="height:32px"><span class="switch"><input type="checkbox" id="feed-auto-offset" ${feed.auto_offset ? 'checked' : ''}><span></span></span><span>TMDB 自动校正</span><button class="help-dot" type="button" id="feed-auto-offset-help" title="查看说明">?</button></span></label>
@@ -3734,7 +3734,7 @@ function openFeedModal(index, prefill = null) {
         title: '自动加入备用 RSS 说明',
         size: 'narrow',
         subtitle: '仅对该订阅生效',
-        body: `<div class="notice">${icon('info')}<span>满足任一条件后会检查该订阅的缺失集和喜好字幕组，并尝试添加备用 RSS：主 RSS 连续添加失败达到设定次数；或开启「摸鱼后自动补充」且超过摸鱼提醒天数。全局「自动添加备用字幕组」也必须开启；关闭本开关可单独跳过该订阅。</span></div>`,
+        body: `<div class="notice">${icon('info')}<span>满足任一条件后会检查该订阅的缺失集和喜好字幕组，并尝试添加备用 RSS：主 RSS 连续添加或下载失败达到设定次数；或开启「摸鱼后自动补充」且超过摸鱼提醒天数。全局「自动添加备用字幕组」也必须开启；关闭本开关可单独跳过该订阅。</span></div>`,
         footer: '<button class="btn btn-primary" data-action="modal-close">知道了</button>',
       }));
       $('#feed-auto-offset-help', el)?.addEventListener('click', () => openModal({
@@ -4332,7 +4332,7 @@ function renderJob(job, root) {
     <div class="job-result">
       <div class="info">
         <strong>${esc(result.name || result.url)}</strong>
-        <span>匹配 ${result.matched} / ${result.total}${result.skipped ? ` · 同集跳过 ${result.skipped}` : ''} · 新增 ${result.added} · 缓存 ${result.cached}${result.empty ? ` · 空链接 ${result.empty}` : ''}${result.error ? ` · <span style="color:var(--danger)">${esc(result.error)}</span>` : ''}${result.warning ? ` · <span style="color:var(--warning)">${esc(result.warning)}</span>` : ''}</span>
+        <span>匹配 ${result.matched} / ${result.total}${result.skipped ? ` · 同集跳过 ${result.skipped}` : ''} · 新增 ${result.added} · 缓存 ${result.cached}${result.empty ? ` · 空链接 ${result.empty}` : ''}${result.failed ? ` · 清理失败任务 ${result.failed}` : ''}${result.error ? ` · <span style="color:var(--danger)">${esc(result.error)}</span>` : ''}${result.warning ? ` · <span style="color:var(--warning)">${esc(result.warning)}</span>` : ''}</span>
       </div>
       <span class="num">+${result.added}</span>
     </div>`).join('');

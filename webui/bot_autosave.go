@@ -79,6 +79,43 @@ func telegramAutoSaveChannel(cfg *config.Config, t config.TelegramConfig) *confi
 	return nil
 }
 
+type botAutoSaveOutcome struct {
+	OfflineAdded int
+	ShareFiles   int
+	Details      []string
+	Errors       []string
+}
+
+func (o botAutoSaveOutcome) succeeded() bool {
+	return o.OfflineAdded > 0 || o.ShareFiles > 0
+}
+
+func formatBotAutoSaveOutcome(o botAutoSaveOutcome) string {
+	success := o.succeeded()
+	var b strings.Builder
+	switch {
+	case success && len(o.Errors) == 0:
+		b.WriteString("✅ 自动转存成功")
+	case success:
+		b.WriteString("⚠️ 自动转存部分成功")
+	default:
+		b.WriteString("❌ 自动转存失败")
+	}
+	if success {
+		b.WriteString("\n• 保存位置：机器人转存文件夹")
+	}
+	for _, detail := range o.Details {
+		b.WriteString("\n" + detail)
+	}
+	for _, item := range o.Errors {
+		b.WriteString("\n" + item)
+	}
+	if !success && len(o.Errors) == 0 {
+		b.WriteString("\n没有可执行的转存操作")
+	}
+	return b.String()
+}
+
 func (s *Server) handleBotAutoSave(cfg *config.Config, channel config.NotifyChannel, text string) (string, bool) {
 	if cfg == nil || !channel.AutoSaveEnabled {
 		return "", false
@@ -89,11 +126,11 @@ func (s *Server) handleBotAutoSave(cfg *config.Config, channel config.NotifyChan
 	}
 	folder := strings.TrimSpace(cfg.Offline.BotSaveCid)
 	if folder == "" {
-		return "请先在设置 → 默认离线设置 → 存储位置中设置「机器人转存文件夹」", true
+		return "❌ 无法自动转存：请先在设置 → 默认离线设置 → 存储位置中设置「机器人转存文件夹」", true
 	}
 	ag, err := s.ensureAgent()
 	if err != nil {
-		return "115 未登录或 Cookies 已失效，无法自动转存：" + err.Error(), true
+		return "❌ 无法自动转存：115 未登录或 Cookies 已失效：" + err.Error(), true
 	}
 	offline := make([]string, 0, len(links))
 	shares := make([]string, 0, len(links))
@@ -104,34 +141,32 @@ func (s *Server) handleBotAutoSave(cfg *config.Config, channel config.NotifyChan
 			offline = append(offline, link.Link)
 		}
 	}
-	lines := make([]string, 0, 3)
+	outcome := botAutoSaveOutcome{}
 	if len(offline) > 0 {
 		added, err := ag.AddMagnetTasks(offline, folder, "")
 		if err != nil {
-			lines = append(lines, "离线任务添加失败："+err.Error())
+			outcome.Errors = append(outcome.Errors, "• 离线任务添加失败："+err.Error())
+		} else if added > 0 {
+			outcome.OfflineAdded = added
+			outcome.Details = append(outcome.Details, fmt.Sprintf("• 离线任务：已提交 %d 个", added))
 		} else {
-			lines = append(lines, fmt.Sprintf("已添加 %d 个离线任务", added))
+			outcome.Errors = append(outcome.Errors, "• 离线任务未被 115 接受")
 		}
 	}
-	shareOK := 0
 	for _, share := range shares {
 		count, err := ag.ReceiveShare(share, folder)
 		if err != nil {
-			lines = append(lines, "115 分享转存失败："+err.Error())
+			outcome.Errors = append(outcome.Errors, "• 115 分享转存失败："+err.Error())
 			continue
 		}
-		shareOK += count
+		if count <= 0 {
+			outcome.Errors = append(outcome.Errors, "• 115 分享中没有可转存的文件")
+			continue
+		}
+		outcome.ShareFiles += count
+		outcome.Details = append(outcome.Details, fmt.Sprintf("• 115 分享：已转存 %d 个文件", count))
 	}
-	if len(shares) > 0 && shareOK > 0 {
-		lines = append(lines, fmt.Sprintf("已转存 %d 个 115 分享文件", shareOK))
-	}
-	if len(lines) == 0 {
-		lines = append(lines, "没有可执行的转存操作")
-	}
-	logLine := fmt.Sprintf("[bot] auto-save channel=%s folder=%s offline=%d shares=%d", channel.Name, folder, len(offline), len(shares))
-	if len(lines) > 0 {
-		logLine += " result=" + strings.Join(lines, "；")
-	}
-	log.Printf("%s", logLine)
-	return "自动转存结果：\n" + strings.Join(lines, "\n"), true
+	reply := formatBotAutoSaveOutcome(outcome)
+	log.Printf("[bot] auto-save channel=%s folder=%s offline=%d shares=%d reply=%s", channel.Name, folder, len(offline), len(shares), strings.ReplaceAll(reply, "\n", " | "))
+	return reply, true
 }

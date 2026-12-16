@@ -1572,10 +1572,10 @@ function renderSettingsPage() {
       </section>
 
       <section class="card">
-        <div class="section-title"><span class="ico">${icon('refresh')}</span><div><h3>自动备用字幕组</h3><p>主 RSS 连续添加失败，或摸鱼超时后自动补充字幕组</p></div><button class="help-dot" type="button" id="auto-backup-logic-help" title="查看完整逻辑" style="margin-left:auto">?</button></div>
+        <div class="section-title"><span class="ico">${icon('refresh')}</span><div><h3>自动备用字幕组</h3><p>主 RSS 连续添加或下载失败，或摸鱼超时后自动补充字幕组</p></div><button class="help-dot" type="button" id="auto-backup-logic-help" title="查看完整逻辑" style="margin-left:auto">?</button></div>
         <div class="section-body">
           <label class="field span-2"><span>自动添加备用字幕组</span><span class="check" style="height:36px"><span class="switch"><input type="checkbox" id="set-lab-auto-backup" ${(cfg.lab || {}).auto_backup_subgroup ? 'checked' : ''}><span></span></span><span>主 RSS 连续多次添加失败后，自动补充有缺失集数的备用字幕组 RSS</span></span></label>
-          <label class="field"><span>主 RSS 连续添加失败次数</span><input class="input" id="set-lab-auto-backup-failures" type="number" min="1" max="20" value="${Number((cfg.lab || {}).auto_backup_failures || 2)}"><span class="hint">主 RSS 连续添加失败达到该次数后触发检查。</span></label>
+          <label class="field"><span>主 RSS 连续失败次数</span><input class="input" id="set-lab-auto-backup-failures" type="number" min="1" max="20" value="${Number((cfg.lab || {}).auto_backup_failures || 2)}"><span class="hint">持续添加失败，或离线下载失败被清理，都会累积连续失败次数；达到该次数后触发检查。</span></label>
           <label class="field span-2"><span>跳过使用集数偏移的番剧</span><span class="check" style="height:36px"><span class="switch"><input type="checkbox" id="set-lab-auto-backup-skip-offset" ${(cfg.lab || {}).auto_backup_skip_offset ? 'checked' : ''}><span></span></span><span>主 RSS 已设置集数偏移时不自动添加备用 RSS；备用 RSS 本身按 TMDB 顺序，不需要继承偏移</span></span></label>
           <label class="field span-2"><span>自动校正备用 RSS 偏移</span><span class="check" style="height:36px"><span class="switch"><input type="checkbox" id="set-lab-auto-offset" ${(cfg.lab || {}).auto_offset ? 'checked' : ''}><span></span></span><span>用 TMDB 分集 + 发布日期匹配，自动计算备用 RSS 的季数和偏移</span></span></label>
           <div class="field span-2"><div class="notice">${icon('info')}<span>优先级：先执行「跳过使用集数偏移的番剧」；跳过命中后不会自动添加备用 RSS，也不会计算偏移。未跳过时才由「自动校正备用 RSS 偏移」计算季数和偏移。</span></div></div>
@@ -1793,7 +1793,7 @@ function renderSettingsPage() {
       body: `<div class="kv">
         <div class="kv-row"><span>1. 总开关</span><code>设置中的自动添加备用字幕组</code></div>
         <div class="kv-row"><span>2. 单订阅</span><code>启用自动加入备用 RSS</code></div>
-        <div class="kv-row"><span>3. 触发</span><code>主 RSS 连续添加 115 失败，或摸鱼达到指定天数</code></div>
+        <div class="kv-row"><span>3. 触发</span><code>主 RSS 连续添加或下载 115 失败，或摸鱼达到指定天数</code></div>
         <div class="kv-row"><span>4. 缺失集</span><code>对比历史记录寻找缺失集</code></div>
         <div class="kv-row"><span>5. 字幕组</span><code>匹配喜好字幕组，且该组近期有缺失集</code></div>
         <div class="kv-row"><span>6. 编号判断</span><code>按季编号 / 绝对编号；超出季长度时按绝对编号</code></div>
