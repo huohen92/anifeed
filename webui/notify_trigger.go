@@ -15,11 +15,7 @@ import (
 )
 
 func triggerEventEnabled(cfg config.NotifyConfig, event string) bool {
-	events := cfg.Trigger.Events
-	if len(events) == 0 {
-		events = config.DefaultNotifyEvents()
-	}
-	for _, value := range events {
+	for _, value := range cfg.Trigger.Events {
 		if value == event {
 			return true
 		}

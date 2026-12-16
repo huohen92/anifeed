@@ -3292,3 +3292,80 @@ th > input[type="checkbox"]:disabled {
 .page-skeleton .section-title .skeleton-line + .skeleton-line { margin-top: 6px; }
 
 html:not(.ai-enabled) [data-route="ai"], html:not(.ai-enabled) #ai-fab, html:not(.ai-enabled) #ai-fab-mobile { display: none !important; }
+
+/* ---------- PC preview refinements ---------- */
+.modal.preview-modal { max-width: 1120px; }
+.modal.preview-modal .modal-body { padding: 0 20px 16px; }
+@media (min-width: 861px) {
+  .preview-modal .preview-summary {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 9px 12px;
+    margin-bottom: 8px;
+    gap: 14px;
+  }
+  .preview-modal .preview-actions {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 9px 10px;
+    margin-bottom: 12px;
+  }
+  .preview-modal .preview-actions .preview-delete-option {
+    flex: 0 1 auto;
+    margin-left: auto;
+    white-space: nowrap;
+  }
+  .preview-modal .preview-source-panel { background: var(--surface); }
+  .preview-modal .item-preview-source { background: var(--surface-2); }
+  .preview-modal .item-preview-table {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    border-collapse: separate;
+    border-spacing: 0;
+    overflow: hidden;
+  }
+  .preview-modal .item-preview-table thead th {
+    background: var(--surface-2);
+    color: var(--muted);
+    font-weight: 600;
+    border-bottom: 1px solid var(--border);
+  }
+  .preview-modal .item-preview-table tbody tr:hover {
+    background: color-mix(in srgb, var(--primary-soft) 55%, transparent);
+  }
+  .preview-modal .item-preview-table td {
+    border-bottom: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
+  }
+  .preview-modal .item-preview-table tbody tr:last-child td { border-bottom: 0; }
+  .preview-modal .preview-renamed {
+    background: var(--primary-soft);
+    border-color: var(--primary-border);
+    color: var(--text-2);
+  }
+  .preview-modal .rename-preview-table .preview-renamed { max-width: 100%; }
+}
+
+/* Preview subgroup role chip: compact square instead of a round pill */
+.item-preview-table .rss-role-badge {
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 5px;
+  font-size: 9px;
+  line-height: 14px;
+  justify-content: center;
+  margin-right: 4px;
+  vertical-align: 1px;
+}
+.item-preview-table .rss-role-badge.main {
+  color: var(--primary);
+  background: var(--primary-soft);
+  border-color: var(--primary-border);
+}
+.item-preview-table .rss-role-badge.backup {
+  color: var(--info);
+  background: var(--info-soft);
+  border-color: color-mix(in srgb, var(--info) 35%, transparent);
+}

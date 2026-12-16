@@ -47,6 +47,10 @@ AniFeed 同时兼容 Emby 的 `library.new` 和 Jellyfin 的 `ItemAdded`，并�
 
 在 Emby 中点击「发送测试通知」时，Emby 可能发送 `system.notificationtest` 或 `system.webhooktest` 事件；AniFeed 收到后会把测试通知发送到所有已开启「推送Emby入库信息通知」开关的启用渠道。
 
+## 模板
+
+Emby 推送使用独立的内置模板，不受渠道普通消息模板影响，也不需要自定义修改。渠道里的「消息模板」仅用于项目原本的通知。
+
 ## 通知渠道开关
 
 入库通知按通知渠道独立开关。编辑任意通知渠道，在编辑页最下方「整点推送时间点」下面打开：

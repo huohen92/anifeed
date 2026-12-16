@@ -314,3 +314,28 @@ func TestPostProcessTrackingForOfflineCompletion(t *testing.T) {
 		t.Fatal("completed notification should enable offline tracking")
 	}
 }
+
+func TestBackupTasksToCleanup(t *testing.T) {
+	cfg := &config.Config{
+		Lab: config.LabConfig{MultiRssCoexist: false},
+		RSS: map[string][]config.RssConfig{"site": {{
+			Name:      "测试番剧",
+			Url:       "https://example.com/main.rss",
+			Subgroups: []config.RssSubgroup{{Name: "备用", URL: "https://example.com/backup.rss"}},
+		}}},
+	}
+	active := []store.PostTask{
+		{TaskHash: "backup-1", SourceURL: "https://example.com/backup.rss", Title: "[A] 测试番剧 [01]"},
+		{TaskHash: "backup-2", SourceURL: "https://example.com/backup.rss", Title: "[A] 测试番剧 [02]"},
+		{TaskHash: "main-1", SourceURL: "https://example.com/main.rss", Title: "[A] 测试番剧 [01]"},
+	}
+	incomplete := map[string]bool{"backup-1": true, "backup-2": true, "main-1": true}
+	got := backupTasksToCleanup(cfg, "https://example.com/main.rss", "[A] 测试番剧 [01]", active, incomplete)
+	if len(got) != 1 || got[0].TaskHash != "backup-1" {
+		t.Fatalf("cleanup = %#v", got)
+	}
+	cfg.Lab.MultiRssCoexist = true
+	if got := backupTasksToCleanup(cfg, "https://example.com/main.rss", "[A] 测试番剧 [01]", active, incomplete); got != nil {
+		t.Fatalf("coexist enabled cleanup = %#v", got)
+	}
+}

@@ -86,7 +86,7 @@ func (s *Server) sendItemNotification(cfg *config.Config, feedName, feedURL, ite
 	season := renameSeasonForFeed(cfg, feed.Name, feed.Url)
 	episode, _ := p115.ExtractEpisode(itemTitle)
 	episodeTitle := s.resolveEpisodeTitle(cfg, &feed, season, int(episode))
-	subgroup := sourceSubgroupName(cfg, feedName, feedURL, itemTitle)
+	subgroup := s.sourceSubgroupName(cfg, feedName, feedURL, itemTitle)
 	total := meta.Total
 	if feed.TotalEpisodes > 0 {
 		total = feed.TotalEpisodes

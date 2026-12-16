@@ -222,3 +222,13 @@ func TestRedactTelegramToken(t *testing.T) {
 		t.Fatalf("token was not redacted: %s", got)
 	}
 }
+
+func TestTelegramStatusIncludesResourceUsage(t *testing.T) {
+	s, _ := newTestServer(t)
+	text := s.telegramStatusText(s.configSnapshot())
+	for _, want := range []string{"当前占用", "内存", "CPU", "协程"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("status missing %q:\n%s", want, text)
+		}
+	}
+}

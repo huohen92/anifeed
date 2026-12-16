@@ -166,7 +166,7 @@ func (s *Server) handleRenamePreview(w http.ResponseWriter, r *http.Request) {
 	}
 	season := renameSeasonForFeedConfig(cfg, &feed, seasonTitle)
 	tmdbID := strings.TrimSpace(feed.TmdbID)
-	sourceSubgroup := sourceSubgroupName(cfg, feed.Name, feedURL, "")
+	sourceSubgroup := s.sourceSubgroupName(cfg, feed.Name, feedURL, "")
 	opts := p115.RenameOptions{
 		Enabled:  true,
 		Template: cfg.Rename.Template,
@@ -196,7 +196,7 @@ func (s *Server) handleRenamePreview(w http.ResponseWriter, r *http.Request) {
 			FilterReason: entry.Reason,
 			Key:          p115.ItemKey(item),
 			Magnet:       item.Magnet,
-			Subgroup:     sourceSubgroupName(cfg, feed.Name, feedURL, item.Title),
+			Subgroup:     s.sourceSubgroupName(cfg, feed.Name, feedURL, item.Title),
 			SizeBytes:    item.SizeBytes,
 		}
 		if entry.Filtered {

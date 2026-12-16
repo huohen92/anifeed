@@ -76,8 +76,9 @@ func TestEmbyTemplateSelection(t *testing.T) {
 		t.Fatalf("wecom ws template = %q", got)
 	}
 	custom := "自定义 ${title}"
-	if got := embyTemplateForChannel(config.NotifyChannel{Type: "generic", Template: custom}, event); got != custom {
-		t.Fatalf("custom template = %q", got)
+	got := embyTemplateForChannel(config.NotifyChannel{Type: "generic", Template: custom}, event)
+	if got == custom || !strings.Contains(got, "🎬 Emby 入库通知") {
+		t.Fatalf("Emby push must use its built-in template, got %q", got)
 	}
 	fields := embyTemplateFields(event)
 	if fields["title"] != "测试电影" || fields["score"] != "8.4" {

@@ -4,7 +4,7 @@
 
 ```text
 huohen92/anifeed:latest
-huohen92/anifeed:0.3.17
+huohen92/anifeed:0.3.18
 ```
 
 镜像只包含静态二进制，运行时不依赖 Node.js。容器内部端口为 `8115`。

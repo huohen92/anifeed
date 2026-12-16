@@ -76,6 +76,17 @@ func sourceSubgroupName(cfg *config.Config, feedName, feedURL, itemTitle string)
 	return "未知字幕组"
 }
 
+// sourceSubgroupName resolves the source subgroup and applies the configured
+// alias mapping. This must also be used before a feed is added so previews
+// use the same canonical subgroup name as post-processing.
+func (s *Server) sourceSubgroupName(cfg *config.Config, feedName, feedURL, itemTitle string) string {
+	name := sourceSubgroupName(cfg, feedName, feedURL, itemTitle)
+	if name == "" || name == "未知字幕组" {
+		return name
+	}
+	return s.canonicalSubgroup(name)
+}
+
 func subgroupASCII(value string) bool {
 	for _, r := range value {
 		if r > 127 {

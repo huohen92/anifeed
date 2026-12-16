@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/deadblue/elevengo"
+	"github.com/deadblue/elevengo/option"
 	"github.com/huohen92/anifeed/cloudfs"
 	"github.com/huohen92/anifeed/config"
 	"github.com/huohen92/anifeed/p115"
@@ -229,7 +230,11 @@ func (s *Server) runPostProcess() {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	s.observeQBFallback(ctx, cfg, tasks)
+	cleaned := map[string]bool{}
 	for _, item := range pending {
+		if cleaned[item.TaskHash] {
+			continue
+		}
 		task, ok := byHash[item.TaskHash]
 		if !ok {
 			if time.Since(item.CreatedAt) > 24*time.Hour {
@@ -254,6 +259,11 @@ func (s *Server) runPostProcess() {
 				go s.sendItemNotification(cfg, item.ConfigName, item.SourceURL, item.Title, "下载失败", "", false, item.Attempts+1)
 			}
 			continue
+		}
+		if !cfg.Lab.MultiRssCoexist {
+			for hash := range s.cleanupBackupTasksForMain(cfg, ag, item, byHash) {
+				cleaned[hash] = true
+			}
 		}
 		if item.Attempts == 0 {
 			s.sendItemNotification(cfg, item.ConfigName, item.SourceURL, item.Title, "离线完成", "", true)
@@ -302,6 +312,80 @@ type postProcessFS interface {
 type postProcessFlags struct {
 	Renamed bool
 	Moved   bool
+}
+
+// backupTasksToCleanup returns unfinished backup-RSS tasks for the same
+// episode as a completed main-RSS task. It is only active when multi-RSS
+// coexistence is disabled.
+func backupTasksToCleanup(cfg *config.Config, mainURL, mainTitle string, active []store.PostTask, incomplete map[string]bool) []store.PostTask {
+	if cfg == nil || cfg.Lab.MultiRssCoexist {
+		return nil
+	}
+	mainURL = strings.TrimSpace(mainURL)
+	if mainURL == "" {
+		return nil
+	}
+	feed, ok := findFeedConfig(cfg, "", mainURL)
+	if !ok || strings.TrimSpace(feed.Url) != mainURL {
+		return nil
+	}
+	episode, err := p115.ExtractEpisode(mainTitle)
+	if err != nil || episode <= 0 {
+		return nil
+	}
+	backups := map[string]bool{}
+	for _, group := range feed.Subgroups {
+		if url := strings.TrimSpace(group.URL); url != "" {
+			backups[url] = true
+		}
+	}
+	if len(backups) == 0 {
+		return nil
+	}
+	var out []store.PostTask
+	for _, task := range active {
+		if !incomplete[task.TaskHash] || !backups[strings.TrimSpace(task.SourceURL)] {
+			continue
+		}
+		taskEpisode, err := p115.ExtractEpisode(task.Title)
+		if err != nil || taskEpisode != episode {
+			continue
+		}
+		out = append(out, task)
+	}
+	return out
+}
+
+func (s *Server) cleanupBackupTasksForMain(cfg *config.Config, ag *p115.Agent, main store.PostTask, byHash map[string]*elevengo.OfflineTask) map[string]bool {
+	cleaned := map[string]bool{}
+	if cfg == nil || ag == nil || ag.Agent == nil || ag.StoreInstance == nil || cfg.Lab.MultiRssCoexist {
+		return cleaned
+	}
+	active, err := ag.StoreInstance.ListActivePostTasks(1000)
+	if err != nil {
+		log.Printf("[postprocess] 读取备用 RSS 活跃任务失败: %v", err)
+		return cleaned
+	}
+	incomplete := map[string]bool{}
+	for _, item := range active {
+		task, ok := byHash[item.TaskHash]
+		if ok && task != nil && !task.IsDone() {
+			incomplete[item.TaskHash] = true
+		}
+	}
+	for _, task := range backupTasksToCleanup(cfg, main.SourceURL, main.Title, active, incomplete) {
+		if err := ag.Agent.OfflineDelete([]string{task.TaskHash}, option.OfflineDelete()); err != nil {
+			log.Printf("[postprocess] 清除备用 RSS 未完成任务失败 %s: %v", task.Title, err)
+			continue
+		}
+		if err := ag.StoreInstance.DeleteTaskRecords([]string{task.TaskHash}); err != nil {
+			log.Printf("[postprocess] 删除备用 RSS 任务记录失败 %s: %v", task.Title, err)
+			continue
+		}
+		cleaned[task.TaskHash] = true
+		log.Printf("[postprocess] 已清除备用 RSS 未完成任务: %s", task.Title)
+	}
+	return cleaned
 }
 
 func processPostTask(ctx context.Context, fs postProcessFS, task *elevengo.OfflineTask, pending store.PostTask, cfg *config.Config, firstAir string) ([]store.PostEntry, error) {

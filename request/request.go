@@ -5,6 +5,7 @@ import (
 	"compress/flate"
 	"compress/gzip"
 	"context"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -188,10 +189,41 @@ func getClientByReq(req *http.Request) *http.Client {
 // NewIPv4Transport returns an HTTP transport that only dials IPv4. This
 // avoids containers that resolve AAAA records without an IPv6 route.
 func NewIPv4Transport() *http.Transport {
-	dialer := &net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}
+	primary := &net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}
+	fallback := &net.Dialer{
+		Timeout:   15 * time.Second,
+		KeepAlive: 30 * time.Second,
+		Resolver: &net.Resolver{
+			PreferGo: true,
+			Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
+				var lastErr error
+				for _, server := range []string{"223.5.5.5:53", "119.29.29.29:53", "8.8.8.8:53"} {
+					conn, err := (&net.Dialer{Timeout: 3 * time.Second}).DialContext(ctx, network, server)
+					if err == nil {
+						return conn, nil
+					}
+					lastErr = err
+				}
+				return nil, lastErr
+			},
+		},
+	}
 	return &http.Transport{
 		DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) {
-			return dialer.DialContext(ctx, "tcp4", addr)
+			conn, err := primary.DialContext(ctx, "tcp4", addr)
+			if err == nil {
+				return conn, nil
+			}
+			var dnsErr *net.DNSError
+			if !errors.As(err, &dnsErr) {
+				return nil, err
+			}
+			fallbackCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+			defer cancel()
+			if conn, fallbackErr := fallback.DialContext(fallbackCtx, "tcp4", addr); fallbackErr == nil {
+				return conn, nil
+			}
+			return nil, err
 		},
 	}
 }

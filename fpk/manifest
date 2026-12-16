@@ -1,5 +1,5 @@
 appname=anifeed
-version=0.3.17
+version=0.3.18
 display_name=AniFeed
 desc=自托管动漫 RSS 自动离线到 115 网盘。默认 Web UI 账号 admin，密码 admin；首次打开请登录、尽快修改密码并填写 115 Cookies。
 source=thirdparty
@@ -13,4 +13,4 @@ desktop_applaunchname=anifeed.main
 service_port=8115
 checkport=true
 ctl_stop=true
-changelog=0.3.17：修复自动备用RSS连续失败计数未累积异步失败任务；机器人自动转存增加成功/部分成功/失败提示。
+changelog=0.3.18：数据库共享连接、Emby独立模板、通知事件/备用失败计数/多RSS清理、预览优化、TMDB自动信息、DNS回退、全局排除默认规则、机器人状态占用等。

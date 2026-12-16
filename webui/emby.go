@@ -344,7 +344,7 @@ func (s *Server) sendEmbyTestNotification(cfg *config.Config) {
 	text := "🎬Emby测试通知\n这是一条测试信息"
 	sent := 0
 	for _, ch := range cfg.Notify.EffectiveChannels() {
-		if !ch.Enabled || !channelEventEnabled(ch, "emby_added") || strings.EqualFold(ch.Type, "trigger") {
+		if !ch.Enabled || !channelEventEnabled(ch, "emby_added") || !channelSendable(ch) {
 			continue
 		}
 		s.sendChannelMessage(cfg, ch, text)
@@ -1122,7 +1122,7 @@ func embyEpisodeLabel(event embyEvent) string {
 func (s *Server) sendEmbyNotification(cfg *config.Config, event embyEvent) {
 	poster := event.Poster
 	for _, ch := range cfg.Notify.EffectiveChannels() {
-		if !ch.Enabled || !channelEventEnabled(ch, "emby_added") || strings.EqualFold(ch.Type, "trigger") {
+		if !ch.Enabled || !channelEventEnabled(ch, "emby_added") || !channelSendable(ch) {
 			continue
 		}
 		template := embyTemplateForChannel(ch, event)
@@ -1160,9 +1160,8 @@ func cleanEmbyMarkdown(text string) string {
 }
 
 func embyTemplateForChannel(ch config.NotifyChannel, event embyEvent) string {
-	if template := strings.TrimSpace(ch.Template); template != "" && !config.IsDefaultNotifyTemplate(template) {
-		return template
-	}
+	// Emby push notifications always use their own built-in template. The
+	// channel template is reserved for the project's normal notifications.
 	if strings.EqualFold(strings.TrimSpace(ch.Type), "wecom_ws") {
 		return embyMarkdownTemplate(event)
 	}

@@ -52,7 +52,16 @@ func NewWithPath(path string) (*Store, error) {
 			return nil, err
 		}
 	}
-	db, err := sql.Open("sqlite3", path)
+	// Apply PRAGMAs in the DSN as well as below. database/sql can replace the
+	// underlying connection after an error; DSN parameters keep every new
+	// connection on WAL + busy_timeout instead of relying on one-time PRAGMAs.
+	dsn := path
+	separator := "?"
+	if strings.Contains(dsn, "?") {
+		separator = "&"
+	}
+	dsn += separator + "_busy_timeout=5000&_journal_mode=WAL&_synchronous=NORMAL"
+	db, err := sql.Open("sqlite3", dsn)
 	if err != nil {
 		return nil, err
 	}
@@ -946,4 +955,54 @@ func (s *Store) CleanupHistory(now time.Time, days int) error {
 	cutoff := now.AddDate(0, 0, -days)
 	_, err := s.DBInstance.Exec("DELETE FROM rss_items WHERE createdAt < ? AND (taskHash IS NULL OR taskHash = '' OR taskHash NOT IN (SELECT task_hash FROM offline_postprocess WHERE state = 'pending'))", cutoff)
 	return err
+}
+
+// HasActivePostTasksForFeed reports whether a feed still has a pending or
+// failed post-processing task. Automatic-backup failure counts must not reset
+// while a retry is still in flight or waiting to be cleaned up.
+func (s *Store) HasActivePostTasksForFeed(configURL, configName string) (bool, error) {
+	query := "SELECT 1 FROM offline_postprocess o JOIN rss_items r ON r.taskHash = o.task_hash WHERE o.state IN ('pending', 'failed')"
+	var args []any
+	if strings.TrimSpace(configURL) != "" {
+		query += " AND r.configUrl = ?"
+		args = append(args, configURL)
+	} else if strings.TrimSpace(configName) != "" {
+		query += " AND r.configName = ?"
+		args = append(args, configName)
+	} else {
+		return false, nil
+	}
+	query += " LIMIT 1"
+	var one int
+	err := s.DBInstance.QueryRow(query, args...).Scan(&one)
+	if err == sql.ErrNoRows {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// ListActivePostTasks returns pending and failed post-processing rows.
+// Failed rows are included because automatic backup cleanup may need to remove
+// a backup download that never completed.
+func (s *Store) ListActivePostTasks(limit int) ([]PostTask, error) {
+	if limit <= 0 {
+		limit = 200
+	}
+	rows, err := s.DBInstance.Query("SELECT task_hash, COALESCE(title,''), COALESCE(config_name,''), COALESCE(offline_cid,''), COALESCE(source_url,''), rename_season, rename_offset, state, attempts, COALESCE(error,''), created_at FROM offline_postprocess WHERE state IN ('pending', 'failed') ORDER BY created_at ASC LIMIT ?", limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var tasks []PostTask
+	for rows.Next() {
+		var t PostTask
+		if err := rows.Scan(&t.TaskHash, &t.Title, &t.ConfigName, &t.OfflineCid, &t.SourceURL, &t.RenameSeason, &t.RenameOffset, &t.State, &t.Attempts, &t.Error, &t.CreatedAt); err != nil {
+			return nil, err
+		}
+		tasks = append(tasks, t)
+	}
+	return tasks, rows.Err()
 }

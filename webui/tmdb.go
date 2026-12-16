@@ -236,7 +236,11 @@ func (s *Server) fetchTMDB(cfg config.TMDBConfig, path string, values url.Values
 		rawURL += "?" + values.Encode()
 	}
 	if err := fetchBrowseJSON(rawURL, dst); err != nil {
-		return fmt.Errorf("TMDB 请求失败: %w", err)
+		message := err.Error()
+		if key := strings.TrimSpace(cfg.APIKey); key != "" {
+			message = strings.ReplaceAll(message, key, "***")
+		}
+		return fmt.Errorf("TMDB 请求失败: %s", message)
 	}
 	return nil
 }

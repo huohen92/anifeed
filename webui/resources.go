@@ -1,6 +1,7 @@
 package webui
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -101,4 +102,29 @@ func directorySize(dir string) int64 {
 		return nil
 	})
 	return total
+}
+
+func formatResourceBytes(value uint64) string {
+	switch {
+	case value >= 1<<30:
+		return fmt.Sprintf("%.1f GB", float64(value)/(1<<30))
+	case value >= 1<<20:
+		return fmt.Sprintf("%.1f MB", float64(value)/(1<<20))
+	case value >= 1<<10:
+		return fmt.Sprintf("%.1f KB", float64(value)/(1<<10))
+	default:
+		return fmt.Sprintf("%d B", value)
+	}
+}
+
+func systemLoadAverage() string {
+	data, err := os.ReadFile("/proc/loadavg")
+	if err != nil {
+		return ""
+	}
+	fields := strings.Fields(string(data))
+	if len(fields) < 3 {
+		return ""
+	}
+	return strings.Join(fields[:3], " / ")
 }

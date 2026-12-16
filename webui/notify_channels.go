@@ -66,7 +66,23 @@ func channelEventEnabled(ch config.NotifyChannel, event string) bool {
 	return false
 }
 
+func channelSendable(ch config.NotifyChannel) bool {
+	channelType := strings.ToLower(strings.TrimSpace(ch.Type))
+	if channelType == "trigger" {
+		// Trigger webhooks are sent once through Notify.Trigger. The channel
+		// record only holds its configuration; it is not a second destination.
+		return false
+	}
+	if (channelType == "generic" || channelType == "wecom") && strings.TrimSpace(ch.Webhook) == "" {
+		return false
+	}
+	return true
+}
+
 func (s *Server) sendChannelText(cfg *config.Config, ch config.NotifyChannel, text string) error {
+	if !channelSendable(ch) {
+		return nil
+	}
 	err := s.sendChannelTextRaw(cfg, ch, text)
 	if err != nil {
 		log.Printf("[notify] 通知发送失败 channel=%s type=%s: %v", ch.Name, ch.Type, err)
@@ -476,6 +492,9 @@ func sendWeComAppImage(ch config.NotifyChannel, data []byte) error {
 func (s *Server) sendChannelMessageWithPoster(cfg *config.Config, ch config.NotifyChannel, text, poster string) {
 	poster = strings.TrimSpace(poster)
 	channelType := strings.ToLower(strings.TrimSpace(ch.Type))
+	if !channelSendable(ch) {
+		return
+	}
 	hasPosterInText := strings.Contains(text, projectLogoPosterURL) || (poster != "" && strings.Contains(text, poster))
 	if channelType == "wecom_ws" {
 		s.sendChannelText(cfg, ch, stripPosterLine(text))

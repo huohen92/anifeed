@@ -496,7 +496,9 @@ func Resolve(cli CLIParams, toml *TOMLConfig, tomlPath string, legacy *LegacyCon
 		if cfg.Offline.HistoryRetentionDays <= 0 {
 			cfg.Offline.HistoryRetentionDays = 365
 		}
-		cfg.Offline.GlobalExclude = append([]string(nil), toml.Offline.GlobalExclude...)
+		if toml.Offline.GlobalExclude != nil {
+			cfg.Offline.GlobalExclude = append([]string(nil), toml.Offline.GlobalExclude...)
+		}
 		cfg.Offline.SkipX5 = toml.Offline.SkipX5
 		cfg.Offline.Retry = toml.Offline.Retry
 		cfg.Offline.AutoClearCompleted = toml.Offline.AutoClearCompleted
@@ -654,9 +656,6 @@ func Resolve(cli CLIParams, toml *TOMLConfig, tomlPath string, legacy *LegacyCon
 		if cfg.Notify.Trigger.TimeoutSeconds <= 0 {
 			cfg.Notify.Trigger.TimeoutSeconds = 10
 		}
-		if len(cfg.Notify.Trigger.Events) == 0 {
-			cfg.Notify.Trigger.Events = DefaultNotifyEvents()
-		}
 		if strings.TrimSpace(cfg.Notify.Trigger.Body) == "" {
 			cfg.Notify.Trigger = func() TriggerWebhookConfig {
 				d := DefaultTriggerWebhookConfig()
@@ -702,14 +701,10 @@ func Resolve(cli CLIParams, toml *TOMLConfig, tomlPath string, legacy *LegacyCon
 				if strings.TrimSpace(body) == "" {
 					body = DefaultTriggerWebhookConfig().Body
 				}
-				events := ch.Events
-				if len(events) == 0 {
-					events = DefaultNotifyEvents()
-				}
 				cfg.Notify.Trigger = TriggerWebhookConfig{
 					Enabled: ch.Enabled, URL: strings.TrimSpace(ch.Webhook), Method: method,
 					Headers: ch.TriggerHeaders, ContentType: contentType, Body: body,
-					Events: events, TimeoutSeconds: 10,
+					Events: ch.Events, TimeoutSeconds: 10,
 				}
 			}
 		}

@@ -205,7 +205,18 @@ func NewAgentByConfig() (*Agent, error) {
 	return nil, errors.New("no 115.com config in node-site-config.json")
 }
 
-func NewAgent(cookies string) (result *Agent, err error) {
+func NewAgent(cookies string) (*Agent, error) {
+	return newAgent(cookies, nil)
+}
+
+// NewAgentWithStore creates a 115 client that shares an already-open store.
+// The server uses this so a config reload does not close the SQLite connection
+// used by an in-flight feed run.
+func NewAgentWithStore(cookies string, storeInstance *store.Store) (*Agent, error) {
+	return newAgent(cookies, storeInstance)
+}
+
+func newAgent(cookies string, storeInstance *store.Store) (result *Agent, err error) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			result = nil
@@ -225,9 +236,11 @@ func NewAgent(cookies string) (result *Agent, err error) {
 	if err != nil {
 		return nil, err
 	}
-	storeInstance, err := store.NewWithPath(optsSnapshot().databasePath)
-	if err != nil {
-		return nil, err
+	if storeInstance == nil {
+		storeInstance, err = store.NewWithPath(optsSnapshot().databasePath)
+		if err != nil {
+			return nil, err
+		}
 	}
 	return &Agent{
 		Agent:         agent,
@@ -551,7 +564,7 @@ func (ag *Agent) RunAllRssTasks() ([]FeedRunResult, error) {
 	total := 0
 	for _, site := range sites {
 		for _, config := range (*rssDict)[site] {
-			if config.Enabled {
+			if config.Enabled && !config.Completed {
 				total++
 			}
 		}
@@ -563,7 +576,6 @@ func (ag *Agent) RunAllRssTasks() ([]FeedRunResult, error) {
 		for i := range configs {
 			config := configs[i]
 			if !config.Enabled || config.Completed {
-				log.Printf("[%s] 已禁用或已完成，跳过\n", config.Name)
 				continue
 			}
 			groupResults := ag.RunRssConfigGroup(&config)

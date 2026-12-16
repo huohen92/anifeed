@@ -1259,7 +1259,6 @@ function renderFeedsPage() {
       <span class="spacer"></span>
       <button class="btn" id="manage-feeds">${icon('settings')}管理</button>
       <button class="btn" id="run-all-feeds">${icon('play')}运行全部</button>
-      <button class="btn btn-icon-only" id="refresh-feeds" title="刷新">${icon('refresh')}</button>
       <button class="btn btn-primary" id="browse-feeds">${icon('plus')}添加</button>
     </div>
     <div id="feed-list"></div>`;
@@ -1286,7 +1285,6 @@ function renderFeedsPage() {
     });
   }));
   $('#manage-feeds').addEventListener('click', openManageFeeds);
-  $('#refresh-feeds').addEventListener('click', loadFeedsPage);
   $('#run-all-feeds').addEventListener('click', runAllFeeds);
   renderFeedList();
   refreshFeedWeekdays();
@@ -2328,7 +2326,7 @@ async function openItemPreview(feed) {
   openModal({
     title: '预览',
     subtitle: `${feed.name || feed.url} · 主 RSS${backupCount ? ` + ${backupCount} 个备用 RSS` : ''}`,
-    size: 'rules',
+    size: 'rules preview-modal',
     body: `<div class="page-loading" style="padding:40px 0"><span class="spinner"></span><span>正在读取规则匹配结果…</span></div>`,
     footer: `<button class="btn" data-action="modal-close">关闭</button><span class="spacer"></span><button class="btn btn-primary" id="feed-preview-save">${icon('save')}保存选择</button>`,
     onMount(el, close) {
@@ -2357,6 +2355,7 @@ async function openItemPreview(feed) {
       })).then(results => {
         const failures = results.filter(result => result.error);
         const items = results.flatMap(result => ((result.data || {}).items || [])
+          .filter(item => !item.filtered)
           .map(item => ({ ...item, source_url: result.source.url, source_role: result.source.role, source_subgroup: result.source.subgroup, source_order: result.order })));
         items.sort((a, b) => {
           const ea = Number(a.episode) > 0 ? Number(a.episode) : 1e9;
@@ -2454,7 +2453,8 @@ async function openItemPreview(feed) {
           };
           body.querySelector('#preview-allow')?.addEventListener('click', () => setSelected(true));
           body.querySelector('#preview-deny')?.addEventListener('click', () => setSelected(false));
-          body.querySelector('#preview-delete-downloaded')?.addEventListener('click', async () => {
+          body.querySelector('#preview-delete-downloaded')?.addEventListener('click', async event => {
+            const button = event.currentTarget;
             const targets = items.filter(item => selectedKeys.has(item.key));
             if (!targets.length) { toast('请先勾选条目', 'error'); return; }
             const deleteFiles = $('#preview-delete-files').checked;
@@ -2464,6 +2464,8 @@ async function openItemPreview(feed) {
               confirmText: '删除记录',
             });
             if (!ok) return;
+            setLoading(button, true, '执行中…');
+            toast('正在删除已下载记录…', 'info', 1800);
             try {
               const result = await api('/api/feeds/preview/delete-history', { method: 'POST', body: {
                 magnets: targets.map(item => item.magnet).filter(Boolean),
@@ -2473,6 +2475,7 @@ async function openItemPreview(feed) {
               toast(`已删除 ${Number(result.deleted) || 0} 条下载历史${Number(result.files_deleted) ? `，云盘文件 ${result.files_deleted} 个` : ''}${Number(result.files_skipped) ? `；${result.files_skipped} 个未找到 115 文件` : ''}`, 'success');
               draw();
             } catch (err) {
+              setLoading(button, false);
               toast(err.message, 'error', 5200);
             }
           });
@@ -3190,6 +3193,7 @@ function openFeedModal(index, prefill = null) {
     auto_backup_idle: !!((state.config.lab || {}).auto_backup_idle),
     auto_backup_failures: !!((state.config.lab || {}).auto_backup_subgroup),
   };
+  const markDirty = () => {}; // the feed form keeps edits in memory until Save
   const initialSource = sourceInfo(feed.source, feed.url).key;
   const mikanHost = ((state.config.subscription || {}).mikan_host || 'https://mikanani.me');
   const mainSubgroup = feed.subgroup_name || urlSubgroupName(feed.url);
@@ -3243,14 +3247,15 @@ function openFeedModal(index, prefill = null) {
                   <button class="btn btn-sm btn-icon-only" type="button" id="feed-tmdb-search" title="搜索 TMDB" aria-label="搜索 TMDB">${icon('search')}</button>
                   <select class="select select-compact" id="feed-tmdb-type"><option value="tv" ${(feed.tmdb_type || 'tv') === 'tv' ? 'selected' : ''}>TV</option><option value="movie" ${feed.tmdb_type === 'movie' ? 'selected' : ''}>Movie</option></select>
                 </div>
+                <span class="hint" id="feed-tmdb-hint"></span>
               </label>
               <label class="field span-2"><span>BGM 链接</span><input class="input mono" id="feed-bgm-url" value="${esc(initialBgm)}" placeholder="https://bgm.tv/subject/665390"></label>
             </div>
           </div>
           <div class="feed-form-section">
-            <div class="feed-form-section-head">RSS 来源</div>
             <div class="feed-rss-source-row">
-              <input class="input feed-rss-subgroup" id="feed-subgroup-name" value="${esc(mainSubgroup)}" placeholder="字幕组名称，例如 LoliHouse">
+              <span class="feed-rss-source-label">RSS 来源</span>
+              <input class="input feed-rss-subgroup" id="feed-subgroup-name" value="${esc(mainSubgroup)}" placeholder="例如：今晚月色真美">
               <button class="btn btn-sm" type="button" id="feed-subgroup-detect">${icon('refresh')}获取</button>
               <input class="input mono feed-rss-url" id="feed-url" value="${esc(feed.url)}" placeholder="https://...">
             </div>
@@ -3297,8 +3302,8 @@ function openFeedModal(index, prefill = null) {
             <div class="feed-form-section-head">保存位置</div>
             <div class="form-grid">
             <label class="field"><span>保存文件夹来源</span><select class="select" id="feed-final-source">
-              <option value="global1" ${feed.final_cid ? '' : (Number(feed.final_mode) === 2 ? '' : 'selected')}>全局保存文件夹 1</option>
-              <option value="global2" ${feed.final_cid ? '' : (Number(feed.final_mode) === 2 ? 'selected' : '')}>全局保存文件夹 2（按番剧分文件夹）</option>
+              <option value="global1" ${feed.final_cid ? '' : (Number(feed.final_mode) === 2 ? '' : 'selected')}>全局保存文件夹1</option>
+              <option value="global2" ${feed.final_cid ? '' : (Number(feed.final_mode) === 2 ? 'selected' : '')}>全局保存文件夹2（按番剧分文件夹）</option>
               <option value="custom" ${feed.final_cid ? 'selected' : ''}>自定义保存文件夹</option>
             </select><span class="hint">选择使用全局的哪个保存文件夹，或单独指定。</span></label>
             <label class="field" id="feed-final-custom-field" ${feed.final_cid ? '' : 'style="display:none"'}>
@@ -3308,9 +3313,9 @@ function openFeedModal(index, prefill = null) {
             </label>
             <label class="field" id="feed-final-custom-mode-field" ${feed.final_cid ? '' : 'style="display:none"'}>
               <span>保存文件夹模式</span><select class="select" id="feed-final-custom-mode">
-                <option value="1" ${Number(feed.final_custom_mode) !== 2 ? 'selected' : ''}>保存文件夹 1：全部放一起</option>
-                <option value="2" ${Number(feed.final_custom_mode) === 2 ? 'selected' : ''}>保存文件夹 2 子路径：按子路径分文件夹</option>
-              </select><span class="hint">保存文件夹 2 会使用全局子路径模板。</span>
+                <option value="1" ${Number(feed.final_custom_mode) !== 2 ? 'selected' : ''}>全局保存文件夹1：全部放一起</option>
+                <option value="2" ${Number(feed.final_custom_mode) === 2 ? 'selected' : ''}>全局保存文件夹2 子路径：按子路径分文件夹</option>
+              </select><span class="hint">全局保存文件夹2 会使用全局子路径模板。</span>
             </label>
             <label class="field"><span>缓存过期（秒）</span><input class="input input-compact" id="feed-expiration" type="number" min="0" step="1" value="${feed.expiration || 0}"><span class="hint">0 使用全局缓存策略。</span></label>
             </div>
@@ -3745,10 +3750,16 @@ function openFeedModal(index, prefill = null) {
         footer: '<button class="btn btn-primary" data-action="modal-close">知道了</button>',
       }));
       $('#feed-item-preview', el)?.addEventListener('click', () => openItemPreview(readFeedForm(el, local)));
-      const suggestSeason = async () => {
+      let metadataFailureNotified = false;
+      const notifyMetadataFailure = message => {
+        if (metadataFailureNotified) return;
+        metadataFailureNotified = true;
+        toast(message, 'error', 4500);
+      };
+      const suggestSeason = async (notify = false) => {
         const seasonInput = $('#feed-rename-season', el);
-        if (!seasonInput) return;
-        if (Number(seasonInput.value) > 0 && seasonInput.dataset.autofilled !== '1') return;
+        if (!seasonInput) return false;
+        if (Number(seasonInput.value) > 0 && seasonInput.dataset.autofilled !== '1') return false;
         try {
           const r = await api('/api/feeds/season-suggest', { method: 'POST', body: {
             name: ($('#feed-name', el) || {}).value || '',
@@ -3758,8 +3769,13 @@ function openFeedModal(index, prefill = null) {
           if (r.season > 0 && (Number(seasonInput.value) === 0 || seasonInput.dataset.autofilled === '1')) {
             seasonInput.value = r.season; seasonInput.dataset.autofilled = '1'; markDirty();
             toast('已识别季数：第 ' + r.season + ' 季', 'success');
+            return true;
           }
-        } catch { /* 自动识别失败不阻断添加 */ }
+          if (notify) notifyMetadataFailure('自动获取季数失败，请手动填写');
+        } catch (err) {
+          if (notify) notifyMetadataFailure('自动获取季数失败：' + (err.message || '未知错误'));
+        }
+        return false;
       };
       let seasonTimer = null;
       const autoSeason = !editing;
@@ -3771,8 +3787,9 @@ function openFeedModal(index, prefill = null) {
       $('#feed-url', el)?.addEventListener('change', scheduleSeason);
       $('#feed-name', el)?.addEventListener('change', scheduleSeason);
       $('#feed-tmdb-id', el)?.addEventListener('change', scheduleSeason);
-      $('#feed-season-suggest', el)?.addEventListener('click', suggestSeason);
+      $('#feed-season-suggest', el)?.addEventListener('click', () => { metadataFailureNotified = false; suggestSeason(true); });
       $('#feed-total-fetch', el)?.addEventListener('click', async () => {
+        metadataFailureNotified = false;
         const button = $('#feed-total-fetch', el);
         const tmdbID = ($('#feed-tmdb-id', el) || {}).value?.trim() || '';
         const type = ($('#feed-tmdb-type', el) || {}).value || 'tv';
@@ -3810,7 +3827,7 @@ function openFeedModal(index, prefill = null) {
       };
       $('#feed-quarter-year', el)?.addEventListener('change', applyQuarter);
       $('#feed-quarter-month', el)?.addEventListener('change', applyQuarter);
-      if (autoSeason) setTimeout(suggestSeason, 300);
+      if (autoSeason) setTimeout(() => suggestSeason(true), 300);
       const refreshQuarterHint = (q) => {
         if (!q || q.length !== 7) return;
         const year = $('#feed-quarter-year', el);
@@ -3838,9 +3855,12 @@ function openFeedModal(index, prefill = null) {
       };
       if (feed.tmdb_id) loadQuarter(feed.tmdb_id, feed.tmdb_type);
       $('#feed-tmdb-id', el)?.addEventListener('change', ev => { loadQuarter(ev.target.value.trim(), $('#feed-tmdb-type', el).value); });
-      const fillTotalFromTMDB = async (id, type) => {
+      const fillTotalFromTMDB = async (id, type, notify = false) => {
         const totalInput = $('#feed-total-episodes', el);
-        if (!id) return;
+        if (!id) {
+          if (notify) notifyMetadataFailure('自动获取总集数失败：未关联 TMDB');
+          return false;
+        }
         try {
           const data = await api(`/api/tmdb/detail?id=${encodeURIComponent(id)}&type=${encodeURIComponent(type || 'tv')}`);
           const q = quarterFromDate(data.first_air_date || data.release_date || '');
@@ -3851,11 +3871,20 @@ function openFeedModal(index, prefill = null) {
             if (year) year.value = q.slice(0, 4);
             if (month) month.value = q.slice(5);
           }
-          if (totalInput && Number(totalInput.value) <= 0 && Number(data.number_of_episodes) > 0) {
-            totalInput.value = String(Number(data.number_of_episodes));
-            markDirty();
+          let total = Number(data.number_of_episodes || 0);
+          if (total <= 0 && String(type || 'tv') === 'movie') total = 1;
+          if (total > 0) {
+            if (totalInput && Number(totalInput.value) <= 0) {
+              totalInput.value = String(total);
+              markDirty();
+            }
+            return true;
           }
-        } catch { /* ignore */ }
+          if (notify && !(totalInput && Number(totalInput.value) > 0)) notifyMetadataFailure('自动获取总集数失败，请手动填写');
+        } catch (err) {
+          if (notify && !(totalInput && Number(totalInput.value) > 0)) notifyMetadataFailure('自动获取总集数失败：' + (err.message || '未知错误'));
+        }
+        return false;
       };
       const feedTMDbLink = $('#feed-tmdb-link', el);
       let feedTMDbToken = 0;
@@ -3909,54 +3938,70 @@ function openFeedModal(index, prefill = null) {
 
       const autoMatchTMDB = async (silent = false) => {
         const name = $('#feed-name', el).value.trim();
-        if (!name || $('#feed-tmdb-id', el).value.trim()) return;
-        if (!state.config || !state.config.tmdb || !state.config.tmdb.api_key) {
-          if (!silent) $('#feed-tmdb-hint', el).textContent = '请先在设置 → TMDB 填写 TmdbApiKey';
-          return;
-        }
+        if (!name || $('#feed-tmdb-id', el).value.trim()) return false;
         const hint = $('#feed-tmdb-hint', el);
+        if (!state.config || !state.config.tmdb || !state.config.tmdb.api_key) {
+          if (!silent) {
+            hint.textContent = '请先在设置 → TMDB 填写 TmdbApiKey';
+            notifyMetadataFailure('自动获取 TMDB ID 失败：请先配置 TMDB API Key');
+          }
+          return false;
+        }
         if (!silent) hint.textContent = '正在自动匹配 TMDB…';
         try {
           const type = $('#feed-tmdb-type', el).value || 'tv';
           const data = await api(`/api/tmdb/auto?q=${encodeURIComponent(name)}&type=${encodeURIComponent(type)}`);
           if (data.matched && data.item) {
-            $('#feed-tmdb-id', el).value = String(data.item.id);
-            $('#feed-tmdb-type', el).value = data.item.first_air_date !== undefined ? 'tv' : 'movie';
+            const id = String(data.item.id);
+            const matchedType = data.item.first_air_date !== undefined ? 'tv' : 'movie';
+            $('#feed-tmdb-id', el).value = id;
+            $('#feed-tmdb-type', el).value = matchedType;
             updateFeedTMDBLink(data.item.name || data.item.title || '');
             $('#feed-tmdb-id', el).dispatchEvent(new Event('change', { bubbles: true }));
-            hint.textContent = `自动匹配：${data.item.name || data.item.title} (${data.item.id})`;
+            hint.textContent = `自动匹配：${data.item.name || data.item.title} (${id})`;
             markDirty();
-          } else if (!silent) {
-            hint.textContent = '未自动匹配，可点击「搜索」手动选择';
+            await fillTotalFromTMDB(id, matchedType, !silent);
+            return true;
+          }
+          if (!silent) {
+            hint.textContent = '未自动匹配，请点击「搜索」手动选择';
+            notifyMetadataFailure('自动获取 TMDB ID 失败，请手动搜索选择');
           }
         } catch (err) {
-          if (!silent) hint.textContent = err.message;
+          if (!silent) {
+            hint.textContent = '自动匹配失败：' + err.message;
+            notifyMetadataFailure('自动获取 TMDB ID 失败：' + err.message);
+          }
         }
+        return false;
       };
-      $('#feed-tmdb-auto', el).addEventListener('click', () => autoMatchTMDB(false));
+      $('#feed-tmdb-auto', el).addEventListener('click', () => { metadataFailureNotified = false; autoMatchTMDB(false); });
       let tmdbTimer = null;
       $('#feed-name', el).addEventListener('input', () => {
         if ($('#feed-tmdb-id', el).value.trim()) return;
         clearTimeout(tmdbTimer);
         tmdbTimer = setTimeout(() => autoMatchTMDB(true), 800);
       });
-      setTimeout(() => autoMatchTMDB(true), 500);
+      setTimeout(() => autoMatchTMDB(false), 500);
       $('#feed-tmdb-search', el).addEventListener('click', () => {
         const name = $('#feed-name', el).value.trim();
         openTMDBSearch({
           query: name.split(' · ')[0],
           type: $('#feed-tmdb-type', el).value,
           onSelect: item => {
+            metadataFailureNotified = false;
             $('#feed-tmdb-id', el).value = String(item.id);
             $('#feed-tmdb-type', el).value = item.first_air_date !== undefined ? 'tv' : 'movie';
             updateFeedTMDBLink(item.name || item.title || '');
             $('#feed-tmdb-id', el).dispatchEvent(new Event('change', { bubbles: true }));
             $('#feed-tmdb-hint', el).textContent = `已关联：${item.name || item.title} (${item.id})`;
+            fillTotalFromTMDB(String(item.id), String(item.first_air_date !== undefined ? 'tv' : 'movie'), true);
             markDirty();
           },
         });
       });
       updateFeedTMDBLink();
+      if (feed.tmdb_id) fillTotalFromTMDB(String(feed.tmdb_id), feed.tmdb_type || 'tv', false);
       $('#feed-tmdb-type', el)?.addEventListener('change', () => updateFeedTMDBLink());
       $('#feed-run-now', el)?.addEventListener('click', () => {
         const payload = readFeedForm(el, local);
@@ -4157,7 +4202,7 @@ function openManageFeeds() {
   let close;
   const modal = openModal({
     title: '订阅管理',
-    subtitle: '批量启用、停用、更新总集数、导出或删除订阅',
+    subtitle: '批量启用、停用、导出或删除订阅',
     size: 'browse',
     body: `<div class="manage-toolbar">
       <div class="search-box">${icon('search')}<input class="input" id="manage-search" placeholder="搜索标题、字幕组或 URL"></div>
@@ -4165,7 +4210,7 @@ function openManageFeeds() {
       <select class="select" id="manage-status"><option value="all">全部状态</option><option value="enabled">已启用</option><option value="disabled">未启用</option></select>
       <span class="spacer"></span><span class="badge" id="manage-count">已选 0 项</span>
     </div><div id="manage-table"></div>`,
-    footer: `<button class="btn btn-sm" id="manage-export">${icon('download')}导出</button><button class="btn btn-sm" id="manage-total">${icon('refresh')}更新总集数</button><span class="spacer"></span><button class="btn btn-sm" id="manage-enable">启用</button><button class="btn btn-sm" id="manage-disable">禁用</button><button class="btn btn-sm btn-danger" id="manage-delete">删除</button><button class="btn" data-action="modal-close">关闭</button>`,
+    footer: `<button class="btn btn-sm" id="manage-export">${icon('download')}导出</button><span class="spacer"></span><button class="btn btn-sm" id="manage-enable">启用</button><button class="btn btn-sm" id="manage-disable">禁用</button><button class="btn btn-sm btn-danger" id="manage-delete">删除</button><button class="btn" data-action="modal-close">关闭</button>`,
     onMount(el, closeFn) {
       close = closeFn;
       tableBox = el.querySelector('#manage-table');
@@ -4202,26 +4247,6 @@ function openManageFeeds() {
         const ok = await confirmDialog({ title: '删除订阅', message: `确定删除选中的 ${selected.size} 个订阅吗？<br><br>只删除配置，不删除 115 文件。`, confirmText: '删除' });
         if (!ok) return;
         saveSelected((rss, indices) => { indices.sort((a, b) => b - a).forEach(index => rss.splice(index, 1)); }, '已删除所选订阅');
-      });
-      el.querySelector('#manage-total').addEventListener('click', async () => {
-        if (!selected.size) { toast('请先选择订阅', 'error'); return; }
-        const body = structuredClone(state.config);
-        let updated = 0;
-        for (const index of selected) {
-          const feed = body.rss[index];
-          if (!feed || !feed.tmdb_id) continue;
-          try {
-            const data = await api(`/api/tmdb/detail?id=${encodeURIComponent(feed.tmdb_id)}&type=${encodeURIComponent(feed.tmdb_type || 'tv')}`);
-            if (Number(data.number_of_episodes) > 0) { feed.total_episodes = Number(data.number_of_episodes); updated++; }
-          } catch { /* keep */ }
-        }
-        if (!updated) { toast('所选订阅没有可更新的 TMDB 总集数', 'error'); return; }
-        try {
-          const resp = await api('/api/config', { method: 'PUT', body: { config: body } });
-          applyConfigState(resp.config, resp.meta);
-          toast(`已更新 ${updated} 个订阅的总集数`, 'success');
-          close(); renderFeedsPage();
-        } catch (err) { toast(err.message, 'error', 5200); }
       });
       el.querySelector('#manage-export').addEventListener('click', () => {
         const items = selected.size ? [...selected].map(index => state.config.rss[index]).filter(Boolean) : state.config.rss;

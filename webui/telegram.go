@@ -532,8 +532,22 @@ func (s *Server) telegramStatusText(cfg *config.Config) string {
 			enabled++
 		}
 	}
-	return fmt.Sprintf("AniFeed v%s\n订阅：%d（启用 %d）\n自动运行：%v\nAI：%v\n代理：%v",
-		versionText(), len(feeds), enabled, cfg.Auto.Enabled, cfg.AI.Enabled, cfg.Proxy.Enabled)
+	lines := []string{fmt.Sprintf("AniFeed v%s\n订阅：%d（启用 %d）\n自动运行：%v\nAI：%v\n代理：%v",
+		versionText(), len(feeds), enabled, cfg.Auto.Enabled, cfg.AI.Enabled, cfg.Proxy.Enabled)}
+	if stats := s.collectResourceStats(cfg, 0); stats != nil {
+		lines = append(lines, "\n当前占用：")
+		lines = append(lines, "• 内存："+formatResourceBytes(stats.RSSBytes))
+		if stats.DiskTotalBytes > 0 {
+			lines = append(lines, fmt.Sprintf("• 磁盘：已用 %.1f%% · 剩余 %s", stats.DiskUsedPercent, formatResourceBytes(stats.DiskFreeBytes)))
+		}
+		if load := systemLoadAverage(); load != "" {
+			lines = append(lines, fmt.Sprintf("• CPU：%d 核 · 负载 %s", stats.NumCPU, load))
+		} else {
+			lines = append(lines, fmt.Sprintf("• CPU：%d 核", stats.NumCPU))
+		}
+		lines = append(lines, fmt.Sprintf("• 协程：%d", stats.Goroutines))
+	}
+	return strings.Join(lines, "\n")
 }
 
 func (s *Server) telegramFeedsText(cfg *config.Config) string {

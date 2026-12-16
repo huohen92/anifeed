@@ -295,11 +295,7 @@ func MarshalTOML(cfg *TOMLConfig) ([]byte, error) {
 		}
 		writeKV(&b, "type", quote(channelType))
 		writeKV(&b, "webhook", quote(ch.Webhook))
-		channelEvents := ch.Events
-		if len(channelEvents) == 0 {
-			channelEvents = DefaultNotifyEvents()
-		}
-		writeKV(&b, "events", stringArray(channelEvents))
+		writeKV(&b, "events", stringArray(ch.Events))
 		channelContent := ch.Content
 		if len(channelContent) == 0 {
 			channelContent = DefaultNotifyContent()

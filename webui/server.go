@@ -23,6 +23,7 @@ import (
 	"github.com/huohen92/anifeed/config"
 	"github.com/huohen92/anifeed/p115"
 	"github.com/huohen92/anifeed/request"
+	"github.com/huohen92/anifeed/store"
 	"github.com/huohen92/anifeed/version"
 )
 
@@ -46,10 +47,13 @@ type Server struct {
 	configPath   string
 	configExists bool
 
-	agentMu  sync.Mutex
-	agent    *p115.Agent
-	agentErr error
-	agentAt  time.Time
+	agentMu         sync.Mutex
+	agent           *p115.Agent
+	agentErr        error
+	agentAt         time.Time
+	sharedStore     *store.Store
+	sharedStorePath string
+	retiredStores   []*store.Store
 
 	loginMu       sync.Mutex
 	loginChecking bool
@@ -324,12 +328,27 @@ func (s *Server) Start(ctx context.Context) error {
 func (s *Server) close() {
 	s.stopTelegramBot()
 	s.agentMu.Lock()
-	if s.agent != nil {
-		if err := s.agent.StoreInstance.Close(); err != nil {
+	seen := map[*store.Store]bool{}
+	closeStore := func(st *store.Store) {
+		if st == nil || seen[st] {
+			return
+		}
+		seen[st] = true
+		if err := st.Close(); err != nil {
 			log.Printf("关闭数据库失败: %v", err)
 		}
+	}
+	if s.agent != nil {
+		closeStore(s.agent.StoreInstance)
 		s.agent = nil
 	}
+	closeStore(s.sharedStore)
+	s.sharedStore = nil
+	s.sharedStorePath = ""
+	for _, st := range s.retiredStores {
+		closeStore(st)
+	}
+	s.retiredStores = nil
 	s.agentMu.Unlock()
 
 	s.logMu.Lock()
@@ -387,7 +406,14 @@ func (s *Server) ensureAgent() (*p115.Agent, error) {
 		s.agentAt = time.Now()
 		return nil, err
 	}
-	ag, err := p115.NewAgent(cfg.Auth.Cookies)
+	sharedStore, err := s.ensureAgentStoreLocked(cfg)
+	if err != nil {
+		wrapped := fmt.Errorf("创建数据库连接失败: %w", err)
+		s.agentErr = wrapped
+		s.agentAt = time.Now()
+		return nil, wrapped
+	}
+	ag, err := p115.NewAgentWithStore(cfg.Auth.Cookies, sharedStore)
 	if err != nil {
 		wrapped := fmt.Errorf("创建 115 客户端失败（Cookies 可能已失效）: %w", err)
 		s.agentErr = wrapped
@@ -399,12 +425,40 @@ func (s *Server) ensureAgent() (*p115.Agent, error) {
 	return ag, nil
 }
 
+// ensureAgentStoreLocked returns one shared SQLite store for all 115 client
+// generations. The caller must hold agentMu. The store is never closed during a
+// config reload, so in-flight feed runs keep using a live connection.
+func (s *Server) ensureAgentStoreLocked(cfg *config.Config) (*store.Store, error) {
+	path := strings.TrimSpace(cfg.Database.Path)
+	if path == "" {
+		path = "db.sqlite"
+	}
+	if s.sharedStore != nil && s.sharedStorePath == path {
+		return s.sharedStore, nil
+	}
+	if s.sharedStore != nil {
+		s.retiredStores = append(s.retiredStores, s.sharedStore)
+		s.sharedStore = nil
+		s.sharedStorePath = ""
+	}
+	st, err := store.NewWithPath(path)
+	if err != nil {
+		return nil, err
+	}
+	s.sharedStore = st
+	s.sharedStorePath = path
+	return st, nil
+}
+
 func (s *Server) closeAgent() {
 	s.agentMu.Lock()
 	defer s.agentMu.Unlock()
 	if s.agent != nil {
-		if err := s.agent.StoreInstance.Close(); err != nil {
-			log.Printf("关闭数据库失败: %v", err)
+		// Normally the old and new agents share the same store. If a store was
+		// injected separately, keep it alive rather than closing it under an
+		// in-flight feed run.
+		if s.agent.StoreInstance != nil && s.agent.StoreInstance != s.sharedStore {
+			s.retiredStores = append(s.retiredStores, s.agent.StoreInstance)
 		}
 		s.agent = nil
 	}

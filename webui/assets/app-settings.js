@@ -394,6 +394,16 @@ function renderGlobalExcludeRules() {
     add.dataset.bound = '1';
     add.addEventListener('click', () => openGlobalExcludeModal());
   }
+  const defaults = document.getElementById('global-exclude-defaults');
+  if (defaults && !defaults.dataset.bound) {
+    defaults.dataset.bound = '1';
+    defaults.addEventListener('click', () => {
+      state.globalExcludes = ['720[Pp]', '\\d-\\d', '合集', '特别篇'];
+      renderGlobalExcludeRules();
+      markDirty();
+      toast('已恢复默认全局排除规则，保存后生效', 'success');
+    });
+  }
   const clear = document.getElementById('global-exclude-clear');
   if (clear && !clear.dataset.bound) {
     clear.dataset.bound = '1';
@@ -667,8 +677,8 @@ function openFinalPathHelp() {
     ['${day}', '番剧首播日期', '23'],
   ];
   openModal({
-    title: '保存文件夹 2 子路径变量',
-    subtitle: '保存文件夹 2 子路径支持以下变量',
+    title: '全局保存文件夹2 子路径变量',
+    subtitle: '全局保存文件夹2 子路径支持以下变量',
     size: 'narrow',
     body: `<div class="path-help-list">${rows.map(([key, desc, example]) => `<div class="path-help-row"><code>${esc(key)}</code><span>${esc(desc)}</span><em>${esc(example)}</em></div>`).join('')}</div>`,
     footer: `<div class="hint">路径会自动清理 115 不允许的字符；子文件夹会自动创建。</div><span class="spacer"></span><button class="btn" data-action="modal-close">关闭</button>`,
@@ -833,6 +843,7 @@ function notifyChannelCard(ch, index) {
       <div class="notify-section">
         <div class="notify-section-head"><strong>Emby 入库通知</strong><small>开启后接收 Emby/Jellyfin 新入库事件</small></div>
         <label class="check" style="height:36px" data-switch-clickable="1"><span class="switch"><input type="checkbox" data-ch-event="emby_added" ${events.has('emby_added') ? 'checked' : ''}><span></span></span><span>推送Emby入库信息通知</span></label>
+        <span class="hint">Emby 推送使用独立内置模板，不受上方消息模板影响</span>
       </div>
 
     </div>
@@ -1390,21 +1401,21 @@ function renderSettingsPage() {
               <span class="hint" id="set-bot-save-cid-path">机器人自动识别的 BT、ed2k 和 115 分享链接会保存或离线到此文件夹</span>
             </label>
             <label class="field" id="set-final-cid-field" ${(cfg.offline || {}).dual_folder ? '' : 'style="display:none"'}>
-              <span>保存文件夹 1</span>
-              <div class="field-row"><input class="input" id="set-final-cid-name" readonly placeholder="未设置保存文件夹"><input type="hidden" id="set-final-cid" value="${esc((cfg.offline || {}).final_cid || '')}"><button class="btn btn-sm" type="button" id="set-final-cid-pick">${icon('folder')}选择</button></div>
-              <span class="hint" id="set-final-cid-path">模式 1：所有视频移动到这个文件夹</span>
+              <span>全局保存文件夹1</span>
+              <div class="field-row"><input class="input" id="set-final-cid-name" readonly placeholder="未设置全局保存文件夹1"><input type="hidden" id="set-final-cid" value="${esc((cfg.offline || {}).final_cid || '')}"><button class="btn btn-sm" type="button" id="set-final-cid-pick">${icon('folder')}选择</button></div>
+              <span class="hint" id="set-final-cid-path">全局保存文件夹1：所有视频移动到这个文件夹</span>
             </label>
             <label class="field" id="set-final-cid2-field" ${(cfg.offline || {}).dual_folder ? '' : 'style="display:none"'}>
-              <span>保存文件夹 2</span>
-              <div class="field-row"><input class="input" id="set-final-cid2-name" readonly placeholder="未设置保存文件夹 2"><input type="hidden" id="set-final-cid2" value="${esc((cfg.offline || {}).final_cid2 || '')}"><button class="btn btn-sm" type="button" id="set-final-cid2-pick">${icon('folder')}选择</button></div>
-              <span class="hint" id="set-final-cid2-path">保存文件夹 2 的根文件夹，下面按模板为每个番剧建子文件夹</span>
+              <span>全局保存文件夹2（按番剧分文件夹）</span>
+              <div class="field-row"><input class="input" id="set-final-cid2-name" readonly placeholder="未设置全局保存文件夹2"><input type="hidden" id="set-final-cid2" value="${esc((cfg.offline || {}).final_cid2 || '')}"><button class="btn btn-sm" type="button" id="set-final-cid2-pick">${icon('folder')}选择</button></div>
+              <span class="hint" id="set-final-cid2-path">全局保存文件夹2 的根文件夹，下面按模板为每个番剧建子文件夹</span>
             </label>
             <label class="field span-2" id="set-final-path-field" ${(cfg.offline || {}).dual_folder ? '' : 'style="display:none"'}>
-              <span class="field-label">保存文件夹 2 子路径<button class="help-btn" type="button" id="final-path-help" title="查看所有变量">?</button></span>
+              <span class="field-label">全局保存文件夹2 子路径<button class="help-btn" type="button" id="final-path-help" title="查看所有变量">?</button></span>
               <div class="field-row"><input class="input mono" id="set-final-path-template" value="${esc(((cfg.offline || {}).final_path_template || '\${month}/${titleYearTmdb}/${animeSeason}'))}" placeholder="${'${month}/${titleYearTmdb}/${animeSeason}'}"><button class="btn btn-sm" type="button" id="final-path-preview">${icon('eye')}预览路径</button></div>
               <div class="path-preview" id="final-path-preview-output"></div>
             </label>
-            <div class="field span-2"><span>全局排除规则</span><div class="global-exclude-box"><div class="global-exclude-chips" id="global-exclude-chips"></div><div class="global-exclude-actions"><button class="btn btn-sm" type="button" id="global-exclude-add">${icon('plus')}添加排除规则</button><button class="btn btn-sm btn-ghost" type="button" id="global-exclude-clear">清空</button></div></div><span class="hint">一个标签一条规则，任一命中即跳过；支持正则表达式和 <code>{{字幕组}}:正则</code>，对所有订阅生效。</span></div>
+            <div class="field span-2"><span>全局排除规则</span><div class="global-exclude-box"><div class="global-exclude-chips" id="global-exclude-chips"></div><div class="global-exclude-actions"><button class="btn btn-sm" type="button" id="global-exclude-add">${icon('plus')}添加排除规则</button><button class="btn btn-sm btn-ghost" type="button" id="global-exclude-defaults">恢复默认</button><button class="btn btn-sm btn-ghost" type="button" id="global-exclude-clear">清空</button></div></div><span class="hint">一个标签一条规则，任一命中即跳过；支持正则表达式和 <code>{{字幕组}}:正则</code>，对所有订阅生效。</span></div>
           </div>
           <div class="section-subtitle" style="margin-top:16px">任务行为</div>
           <div class="form-grid">
@@ -1416,7 +1427,7 @@ function renderSettingsPage() {
             <label class="field span-2"><span>运行后自动清理</span><span class="check" style="height:36px"><span class="switch"><input type="checkbox" id="set-auto-clear" ${(cfg.offline || {}).auto_clear_completed ? 'checked' : ''}><span></span></span><span>全部/自动运行结束后，清理 115 已完成离线任务（不删除文件）</span></span></label>
             <label class="field span-2"><span>订阅完成后自动停用</span><span class="check" style="height:36px"><span class="switch"><input type="checkbox" id="set-auto-disable-completed" ${(cfg.offline || {}).auto_disable_completed ? 'checked' : ''}><span></span></span><span>达到总集数后自动标记完成并改为未启用</span></span></label>
             <label class="field span-2"><span>离线后转移到保存文件夹</span><span class="check" style="height:36px"><span class="switch"><input type="checkbox" id="set-dual-folder" ${(cfg.offline || {}).dual_folder ? 'checked' : ''}><span></span></span><span>离线完成后（如启用重命名则先重命名）移动到默认保存文件夹</span></span></label>
-            <label class="field span-2"><span>保存文件夹只保留视频和字幕</span><span class="check" style="height:36px"><span class="switch"><input type="checkbox" id="set-keep-only-video" ${(cfg.offline || {}).keep_only_video ? 'checked' : ''}><span></span></span><span>离线后转移到保存文件夹下，只把视频和字幕移动到保存文件夹；字体/其他文件留在离线目录，字幕自动追加 .sc/.tc 等语言后缀</span></span></label>
+            <label class="field span-2"><span>全局保存文件夹只保留视频和字幕</span><span class="check" style="height:36px"><span class="switch"><input type="checkbox" id="set-keep-only-video" ${(cfg.offline || {}).keep_only_video ? 'checked' : ''}><span></span></span><span>离线后转移到保存文件夹下，只把视频和字幕移动到保存文件夹；字体/其他文件留在离线目录，字幕自动追加 .sc/.tc 等语言后缀</span></span></label>
             <label class="field span-2"><span>同一 RSS 内每集只选一个版本</span><span class="check" style="height:36px"><span class="switch"><input type="checkbox" id="set-one-per-episode" ${(cfg.offline || {}).one_per_episode ? 'checked' : ''}><span></span></span><span>关闭时同一 RSS 内所有版本都会提交；开启后只提交评分最高的一个，不影响主 RSS 与备用 RSS 之间各自保留版本</span></span></label>
             <label class="field span-2"><span>优先选择 v 数更大的版本</span><span class="check" style="height:36px"><span class="switch"><input type="checkbox" id="set-prefer-higher-version" ${(cfg.offline || {}).prefer_higher_version ? 'checked' : ''}><span></span></span><span>开启后同集 01v2 会优先于 01，即使 01 的画质或字幕评分更高；仅在「每集只选一个版本」开启时生效</span></span></label>
           </div>
@@ -1863,7 +1874,7 @@ function renderSettingsPage() {
         $('#set-final-cid-name').value = path.split('/').filter(Boolean).pop() || path;
         $('#set-final-cid-path').textContent = path;
         markDirty();
-      }, '选择保存文件夹 1');
+      }, '选择全局保存文件夹1');
     });
     $('#set-final-cid2-pick').addEventListener('click', () => {
       openFolderPicker(({ cid, path }) => {
@@ -1871,7 +1882,7 @@ function renderSettingsPage() {
         $('#set-final-cid2-name').value = path.split('/').filter(Boolean).pop() || path;
         $('#set-final-cid2-path').textContent = path;
         markDirty();
-      }, '选择保存文件夹 2');
+      }, '选择全局保存文件夹2（按番剧分文件夹）');
     });
     const updateFinalCidField = () => {
       const dual = $('#set-dual-folder').checked;
@@ -1889,7 +1900,7 @@ function renderSettingsPage() {
       const output = $('#final-path-preview-output');
       const feed = (state.config.rss || [])[0] || {};
       const template = $('#set-final-path-template').value.trim();
-      output.textContent = `示例：保存文件夹2/${expandFinalPathPreview(template, { title: feed.name, tmdbID: feed.tmdb_id, season: feed.rename_season })}/`;
+      output.textContent = `示例：全局保存文件夹2/${expandFinalPathPreview(template, { title: feed.name, tmdbID: feed.tmdb_id, season: feed.rename_season })}/`;
     });
     const finalPathHelp = $('#final-path-help');
     if (finalPathHelp) finalPathHelp.addEventListener('click', openFinalPathHelp);
@@ -2013,8 +2024,8 @@ async function hydrateFolderNames() {
   const entries = [
     ['set-default-cid', 'set-default-cid-name', 'set-default-cid-path', '使用 115 默认目录'],
     ['set-bot-save-cid', 'set-bot-save-cid-name', 'set-bot-save-cid-path', '未设置机器人转存文件夹'],
-    ['set-final-cid', 'set-final-cid-name', 'set-final-cid-path', '未设置保存文件夹'],
-    ['set-final-cid2', 'set-final-cid2-name', 'set-final-cid2-path', '未设置保存文件夹 2'],
+    ['set-final-cid', 'set-final-cid-name', 'set-final-cid-path', '未设置全局保存文件夹1'],
+    ['set-final-cid2', 'set-final-cid2-name', 'set-final-cid2-path', '未设置全局保存文件夹2'],
   ];
   for (const [id, nameId, hintId, empty] of entries) {
     const hidden = $('#' + id);
@@ -2352,7 +2363,7 @@ async function saveSettings(event) {
   }
   const cfg = collectSettings();
   if (cfg.offline.dual_folder && !cfg.offline.final_cid) {
-    toast('启用离线后转移到保存文件夹时必须选择默认保存文件夹', 'error', 5200);
+    toast('启用离线后转移到保存文件夹时必须选择全局保存文件夹1', 'error', 5200);
     return;
   }
   if (cfg.rename.enabled && !cfg.rename.template) {

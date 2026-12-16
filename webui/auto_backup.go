@@ -20,6 +20,11 @@ func (s *Server) recordAutoBackupFailures(cfg *config.Config, results []p115.Fee
 	for _, result := range results {
 		byURL[strings.TrimSpace(result.URL)] = result
 	}
+	var failureStore *store.Store
+	if db, err := store.NewWithPath(s.databasePath()); err == nil {
+		failureStore = db
+		defer db.Close()
+	}
 	threshold := cfg.Lab.AutoBackupFailures
 	if threshold <= 0 {
 		threshold = 2
@@ -34,6 +39,14 @@ func (s *Server) recordAutoBackupFailures(cfg *config.Config, results []p115.Fee
 				continue
 			}
 			addFailed := result.Failed > 0 || result.Rejected > 0 || strings.Contains(strings.ToLower(result.Error), "add offline task")
+			keepFailure := false
+			if !addFailed && result.Error == "" {
+				if failureStore == nil {
+					keepFailure = true
+				} else if active, lookupErr := failureStore.HasActivePostTasksForFeed(feed.Url, feed.Name); lookupErr != nil || active {
+					keepFailure = true
+				}
+			}
 			s.backupMu.Lock()
 			if s.backupFailures == nil {
 				s.backupFailures = map[string]int{}
@@ -51,7 +64,7 @@ func (s *Server) recordAutoBackupFailures(cfg *config.Config, results []p115.Fee
 				if trigger {
 					go s.autoBackupSubgroups(cfg, feed.Url, "failure")
 				}
-			} else if result.Error == "" {
+			} else if result.Error == "" && !keepFailure {
 				s.backupFailures[feed.Url] = 0
 				s.backupTriggered[feed.Url] = false
 				s.backupMu.Unlock()

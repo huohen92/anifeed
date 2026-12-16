@@ -403,3 +403,28 @@ func TestChannelWithoutEventsDoesNotSend(t *testing.T) {
 		t.Fatalf("channel without selected events sent %d request(s)", count)
 	}
 }
+
+func TestEmptyChannelEventsPersist(t *testing.T) {
+	s, _ := newTestServer(t)
+	resp, err := s.loadEditable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Config.Notify.Events = config.DefaultNotifyEvents()
+	resp.Config.Notify.Channels = []EditableNotifyChannel{
+		{ID: "with-events", Name: "有事件", Enabled: true, Type: "generic", Webhook: "https://example.com/a", Events: []string{"run"}},
+		{ID: "no-events", Name: "无事件", Enabled: true, Type: "generic", Webhook: "https://example.com/b", Events: nil},
+	}
+	if _, err := s.saveEditable(&resp.Config); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := s.loadEditable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ch := range loaded.Config.Notify.Channels {
+		if ch.ID == "no-events" && len(ch.Events) != 0 {
+			t.Fatalf("empty events were filled on save: %v", ch.Events)
+		}
+	}
+}
